@@ -1,0 +1,109 @@
+// Vercel serverless function for player reports ("Report a problem").
+//
+//   POST /api/report            saves one report (called by the game page)
+//   GET  /api/report?key=...    shows saved reports, newest first, as a page
+//
+// Reports are kept in an Upstash Redis database connected through the Vercel
+// Marketplace (see README, "Collecting problem reports"). Vercel adds the
+// database address and token as environment variables. To read reports you
+// also set REPORTS_KEY, a password of your choice.
+//
+// No packages needed: this talks to Upstash's REST API with fetch.
+
+const MAX_MESSAGE = 2000;
+const MAX_REPORTS = 5000; // the list is trimmed to the newest 5,000
+const RATE_LIMIT = 5; // reports per hour from one connection
+const KINDS = ['wrong-fact', 'confusing', 'bug', 'idea', 'other'];
+
+const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+
+async function redis(...commands) {
+  const res = await fetch(`${REDIS_URL}/pipeline`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${REDIS_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(commands),
+  });
+  if (!res.ok) throw new Error(`Database error ${res.status}`);
+  return (await res.json()).map((r) => r.result);
+}
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : v == null ? null : String(v).slice(0, n));
+
+// We never store IP addresses. A one-way hash of it is used only to count
+// reports per hour, and that counter expires after an hour.
+async function rateKey(request) {
+  const ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+  const hour = Math.floor(Date.now() / 3600000);
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${ip}:${hour}`));
+  return `ratelimit:${Buffer.from(digest).toString('hex').slice(0, 24)}`;
+}
+
+export async function POST(request) {
+  if (!REDIS_URL || !REDIS_TOKEN) return json({ error: 'Reports are not set up yet.' }, 503);
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Bad request' }, 400);
+  }
+  // "website" is a hidden field people never see; bots tend to fill it in.
+  if (body.website) return json({ ok: true });
+
+  const message = clip(body.message, MAX_MESSAGE)?.trim();
+  if (!message || message.length < 3) return json({ error: 'Please write a few words.' }, 400);
+  const kind = KINDS.includes(body.kind) ? body.kind : 'other';
+
+  const key = await rateKey(request);
+  const [count] = await redis(['INCR', key], ['EXPIRE', key, 3600]);
+  if (count > RATE_LIMIT) return json({ error: 'Too many reports. Please try again later.' }, 429);
+
+  const report = {
+    at: new Date().toISOString(),
+    kind,
+    message,
+    puzzle: clip(body.puzzle, 20),
+    date: clip(body.date, 20),
+    category: clip(body.category, 40),
+    answer: clip(body.answer, 20), // Wikidata ID of the day's answer
+    guesses: Array.isArray(body.guesses) ? body.guesses.slice(0, 7).map((g) => clip(g, 20)) : [],
+    finished: Boolean(body.finished),
+    dataBuiltAt: clip(body.dataBuiltAt, 40),
+  };
+  await redis(['LPUSH', 'reports', JSON.stringify(report)], ['LTRIM', 'reports', 0, MAX_REPORTS - 1]);
+  return json({ ok: true });
+}
+
+export async function GET(request) {
+  const url = new URL(request.url);
+  const key = process.env.REPORTS_KEY;
+  if (!key || url.searchParams.get('key') !== key) return new Response('Not found', { status: 404 });
+  if (!REDIS_URL || !REDIS_TOKEN) return new Response('Database not connected', { status: 503 });
+
+  const [items] = await redis(['LRANGE', 'reports', 0, 499]);
+  const reports = items.map((s) => JSON.parse(s));
+  if (url.searchParams.get('format') === 'json') return json(reports);
+
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const link = (q) => (q ? `<a href="https://www.wikidata.org/wiki/${esc(q)}">${esc(q)}</a>` : '');
+  const rows = reports
+    .map(
+      (r) => `<tr><td>${esc(r.at.replace('T', ' ').slice(0, 16))}</td><td>${esc(r.kind)}</td>
+      <td style="white-space:pre-wrap">${esc(r.message)}</td><td>#${esc(r.puzzle)} ${esc(r.category)}</td>
+      <td>${link(r.answer)}</td><td>${r.guesses.map(link).join(' ')}</td></tr>`,
+    )
+    .join('');
+  const page = `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex">
+    <title>Player reports</title>
+    <style>body{font:14px/1.5 sans-serif;margin:2rem;color:#202122}table{border-collapse:collapse}
+    td,th{border:1px solid #a2a9b1;padding:4px 8px;vertical-align:top;text-align:left}th{background:#eaecf0}</style>
+    <h1>Player reports (${reports.length} newest)</h1>
+    <p><a href="?key=${encodeURIComponent(key)}&format=json">Download as JSON</a></p>
+    <table><tr><th>When (UTC)</th><th>Type</th><th>Message</th><th>Puzzle</th><th>Answer</th><th>Guesses</th></tr>${rows}</table>`;
+  return new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}

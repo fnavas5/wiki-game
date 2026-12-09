@@ -28,10 +28,12 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `public/data/people.json` | The people and categories the game uses. Made by the build script. |
 | `scripts/categories.mjs` | The list of categories and which Wikidata occupations belong to each. |
 | `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
+| `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
 The live site never calls Wikipedia or Wikidata. Only photos are loaded from
-Wikimedia Commons.
+Wikimedia Commons. The one server-side piece is `api/report.js`, for problem
+reports.
 
 ## Refreshing the data
 
@@ -58,6 +60,73 @@ It takes about 5–15 minutes. What it does:
 Settings such as the 25% cut and the difficulty thresholds are at the top of
 `scripts/build-people.mjs`. To add or change a category, edit
 `scripts/categories.mjs` and run the script again.
+
+### Getting real pageviews (step by step, on a Mac)
+
+The data file in the repository was built on a cloud server that the Wikimedia
+Pageviews API turned away, so it ranks people by language-edition count. Your
+own computer's internet connection should be allowed. To rebuild with real
+pageviews:
+
+1. Install Node.js: go to <https://nodejs.org/>, download the **LTS** installer
+   for macOS, and run it.
+2. Get the code. Open the **Terminal** app and run these lines one at a time:
+   ```sh
+   cd ~/dev
+   git clone https://github.com/fnavas5/wiki-game.git
+   cd wiki-game
+   ```
+   (To work on a pull request's branch before it's merged, also run
+   `git checkout <branch-name>`.)
+3. Build the data:
+   ```sh
+   npm run build-data
+   ```
+   Watch for the line `Getting pageviews for … people`. If it finishes without
+   saying "Pageviews API is not answering", you have real pageviews. It takes
+   about 15–25 minutes because it politely asks for one person at a time.
+4. Check the result: `grep -o '"popularityMeasure":"[a-z]*"' public/data/people.json`
+   should print `"popularityMeasure":"pageviews"`.
+5. Save it to GitHub:
+   ```sh
+   git add public/data/people.json
+   git commit -m "Rebuild people data with pageviews"
+   git push
+   ```
+   Vercel picks up the change and updates the site.
+
+If you are re-running only to tune settings, `USE_CACHE=1 npm run build-data`
+reuses the last Wikidata download (saved in `.cache/`) and only redoes the
+ranking.
+
+## Collecting problem reports
+
+Every page has a **Report a problem** link. Players pick a type (wrong fact,
+confusing, bug, idea, other) and write a message. The report also records the
+puzzle number, category, the day's answer and their guesses, so you can see what
+they saw. No names, emails or IP addresses are stored. Each connection can send
+at most 5 reports an hour.
+
+Reports are saved in a free Upstash Redis database that you add from Vercel. You
+do this once, after the site is on Vercel:
+
+1. In your Vercel project, open the **Storage** tab and click **Create Database**
+   (or **Browse Marketplace**). Choose **Upstash → Redis**, pick the free plan
+   and a region near you, and connect it to the **wiki-game** project. Vercel
+   adds the database's address and token to the project for you.
+2. Choose a long password for reading reports. In **Settings → Environment
+   Variables**, add `REPORTS_KEY` with that password as the value.
+3. Open **Deployments**, click the **⋯** menu on the newest one, and choose
+   **Redeploy** so the new settings take effect.
+4. To read reports, open
+   `https://<your-site>.vercel.app/api/report?key=<your password>`.
+   You'll see a table of the newest 500 reports with links to the Wikidata
+   items involved, and a link to download them all as JSON. Keep the password
+   private: anyone with it can read the reports.
+
+Until the database is connected, the form politely tells players that reports
+aren't set up yet. The form doesn't work with `npm start` (that only serves the
+files); it works on Vercel, including in pull request previews.
 
 ## Trying it on your computer
 
@@ -94,6 +163,9 @@ try changes before merging. You can add your own domain later under
 - Popularity: [Wikimedia Pageviews API](https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/).
 - Photos: [Wikimedia Commons](https://commons.wikimedia.org/). Each photo links
   to its file page, which shows its author and license.
+- Every page links to [donate to Wikipedia](https://donate.wikimedia.org/) and to
+  learn to edit Wikipedia and Wikidata. After each puzzle, players get links to
+  improve that person's article and fix their facts on Wikidata.
 - Look and feel: colours and type follow the
   [Wikimedia Codex](https://doc.wikimedia.org/codex/) design tokens. The site
   does not use Wikipedia's name or logo as its own branding and says it is not

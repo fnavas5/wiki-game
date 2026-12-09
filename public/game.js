@@ -146,6 +146,7 @@ async function init() {
 
   setupTabs();
   setupSearch();
+  setupReports();
   if (day?.category) startCategory(day.category, false);
   else showChooser();
 }
@@ -308,6 +309,12 @@ function renderResult(guesses) {
       answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
     el('pre', {}, grid),
     el('p', {}, shareBtn, ' ', el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    el('ul', { class: 'result__links' },
+      el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
+      el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
+      el('li', {}, el('a', { href: 'https://donate.wikimedia.org/', target: '_blank', rel: 'noopener' }, 'Donate to Wikipedia')),
+      el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: openReport }, 'Report a problem')),
+    ),
   );
 }
 
@@ -383,9 +390,9 @@ function setupSearch() {
 
 // ---- Tabs and stats ---------------------------------------------------------
 function setupTabs() {
-  for (const tab of document.querySelectorAll('.tab')) {
+  for (const tab of document.querySelectorAll('.tab[data-tab]')) {
     tab.addEventListener('click', () => {
-      for (const t of document.querySelectorAll('.tab')) {
+      for (const t of document.querySelectorAll('.tab[data-tab]')) {
         t.classList.toggle('is-selected', t === tab);
         t.setAttribute('aria-selected', String(t === tab));
       }
@@ -422,7 +429,73 @@ function renderStats() {
   $('#stats-table tbody').replaceChildren(...rows.map(([k, v]) => el('tr', {}, el('th', { scope: 'row', style: 'text-align:left' }, k), el('td', {}, String(v)))));
 }
 
+// ---- Problem reports ----------------------------------------------------------
+// Sends free-text reports to /api/report (a Vercel function that stores them).
+function openReport() {
+  const dialog = $('#report-dialog');
+  $('#report-status').textContent = '';
+  $('#report-status').className = 'report-status';
+  $('#report-send').disabled = false;
+  // Once today's puzzle is over, point straight at the answer's Wikidata item.
+  const help = $('#report-wikidata');
+  if (day?.done && answer) {
+    help.replaceChildren('Facts come from Wikidata, which anyone can edit. You can check or fix ',
+      el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, `${answer.name}'s facts`),
+      ' yourself.');
+  }
+  dialog.showModal();
+  $('#report-message').focus();
+}
+
+function setupReports() {
+  const dialog = $('#report-dialog');
+  const form = $('#report-form');
+  const status = $('#report-status');
+  $('#report-open').addEventListener('click', openReport);
+  $('#report-open-footer').addEventListener('click', openReport);
+  $('#report-close').addEventListener('click', () => dialog.close());
+  $('#report-cancel').addEventListener('click', () => dialog.close());
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const send = $('#report-send');
+    send.disabled = true;
+    status.className = 'report-status';
+    status.textContent = 'Sending…';
+    const payload = {
+      kind: form.kind.value,
+      message: form.message.value,
+      website: form.website.value,
+      puzzle: puzzleNumber(key),
+      date: key,
+      category: day?.category ?? null,
+      answer: day?.category ? answer?.id : null,
+      guesses: day?.guesses ?? [],
+      finished: Boolean(day?.done),
+      dataBuiltAt: data?.builtAt,
+    };
+    try {
+      const res = await fetch('/api/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Something went wrong.');
+      status.className = 'report-status is-ok';
+      status.textContent = 'Thank you! Your report was sent.';
+      form.message.value = '';
+      setTimeout(() => dialog.open && dialog.close(), 1800);
+    } catch (err) {
+      status.className = 'report-status is-error';
+      status.textContent = `Sorry, the report could not be sent. ${err.message === 'Failed to fetch' ? 'Check your connection.' : err.message}`;
+      send.disabled = false;
+    }
+  });
+}
+
 // ---- Helpers -----------------------------------------------------------------
+function editUrl(p) { return `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(p.wiki.replaceAll(' ', '_'))}&veaction=edit`; }
 function wikiUrl(p) { return `https://en.wikipedia.org/wiki/${encodeURIComponent(p.wiki.replaceAll(' ', '_'))}`; }
 function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 // The clue should not give away the birth year: drop "(1915–1982)", "(born 1947)".
