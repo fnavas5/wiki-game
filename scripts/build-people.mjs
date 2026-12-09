@@ -36,6 +36,8 @@ const USER_AGENT =
 const SPARQL = "https://query.wikidata.org/sparql";
 const OUT = new URL("../public/data/people.json", import.meta.url);
 const CACHE = new URL("../.cache/wikidata-people.json", import.meta.url);
+const VIEWS_CACHE = new URL("../.cache/pageviews.json", import.meta.url);
+const monthKey = () => new Date().toISOString().slice(0, 7);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
@@ -174,9 +176,8 @@ function year(dateStrings) {
 }
 
 // Step 3: pageviews over the last 12 full months.
-let pageviewsWorking = PAGEVIEWS;
+// Returns average views per day, or null if this one article kept failing.
 async function pageviews(title) {
-  if (!pageviewsWorking) return null;
   const now = new Date();
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
   const start = new Date(
@@ -187,25 +188,28 @@ async function pageviews(title) {
   const url =
     "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/" +
     `${article}/monthly/${fmt(start)}00/${fmt(end)}00`;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
-    if (res.ok) {
+  // Retry busy (429) and server (5xx) errors and dropped connections, waiting
+  // longer each time: 2, 4, 8, 16, 32 seconds.
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    let res;
+    try {
+      res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+    } catch {
+      res = null;
+    }
+    if (res?.ok) {
       const json = await res.json();
       const total = json.items.reduce((sum, m) => sum + m.views, 0);
       const days = (end - start) / 86400000 + 1;
       return Math.round(total / days);
     }
-    if (res.status === 404) return 0;
-    if (res.status === 429) {
-      await sleep(3000 * attempt);
-      continue;
+    if (res?.status === 404) return 0; // no views recorded
+    if (res && res.status !== 429 && res.status < 500) return null;
+    if (attempt < 6) {
+      const retryAfter = Number(res?.headers.get("retry-after")) * 1000;
+      await sleep(retryAfter || 2000 * 2 ** (attempt - 1));
     }
-    break;
   }
-  console.warn(
-    "  Pageviews API is not answering; using language-edition counts instead.",
-  );
-  pageviewsWorking = false;
   return null;
 }
 
@@ -313,22 +317,64 @@ async function main() {
   }
   const people = new Map(raw.people.map((p) => [p.id, p]));
 
-  // Popularity.
-  let measure = pageviewsWorking ? "pageviews" : "sitelinks";
-  if (pageviewsWorking) {
+  // Popularity. Pageviews are saved to .cache/pageviews.json as they come
+  // in, so if the run stops you can start it again and it carries on.
+  let measure = PAGEVIEWS ? "pageviews" : "sitelinks";
+  if (measure === "pageviews") {
+    let cache = {};
+    try {
+      cache = JSON.parse(await readFile(VIEWS_CACHE, "utf8"));
+      if (cache.month !== monthKey()) cache = {};
+    } catch {}
+    cache.month = monthKey();
+    cache.views ??= {};
+    const todo = [...people.values()].filter((p) => !(p.wiki in cache.views));
     console.log(
-      `Getting pageviews for ${people.size} people (this takes a few minutes)…`,
+      `Getting pageviews for ${todo.length} people (${people.size - todo.length} already saved). This takes a while…`,
     );
     let n = 0;
-    for (const p of people.values()) {
+    let failedInARow = 0;
+    for (const p of todo) {
       const views = await pageviews(p.wiki);
-      if (views === null) break;
-      p.views = views;
-      if (++n % 50 === 0) process.stdout.write(`  ${n}/${people.size}\r`);
-      await sleep(100); // stay well under the API's rate limit
+      if (views === null) {
+        failedInARow++;
+        console.warn(`\n  No pageviews for "${p.wiki}", skipping.`);
+        if (failedInARow >= 10) {
+          console.warn(
+            "  The Pageviews API failed 10 times in a row. Saved progress; run the script again later to carry on.",
+          );
+          break;
+        }
+      } else {
+        failedInARow = 0;
+        cache.views[p.wiki] = views;
+      }
+      if (++n % 50 === 0) {
+        process.stdout.write(`  ${n}/${todo.length}\r`);
+        await writeFile(VIEWS_CACHE, JSON.stringify(cache));
+      }
+      await sleep(150); // stay well under the API's rate limit
     }
+    await mkdir(new URL(".", VIEWS_CACHE), { recursive: true });
+    await writeFile(VIEWS_CACHE, JSON.stringify(cache));
     console.log("");
-    if (!pageviewsWorking) measure = "sitelinks";
+    let missing = 0;
+    for (const p of people.values()) {
+      if (p.wiki in cache.views) p.views = cache.views[p.wiki];
+      else missing++;
+    }
+    if (missing > people.size * 0.02) {
+      console.warn(
+        `  Pageviews are missing for ${missing} people, too many to trust. Using language-edition counts instead.`,
+      );
+      console.warn("  Run the script again to fetch the rest.");
+      measure = "sitelinks";
+    } else if (missing) {
+      // A handful of failures: leave those people out rather than guess.
+      for (const p of [...people.values()])
+        if (!(p.wiki in cache.views)) people.delete(p.id);
+      console.log(`  Left out ${missing} people whose pageviews failed.`);
+    }
   }
   if (measure === "sitelinks") for (const p of people.values()) delete p.views;
   const score = (p) => (measure === "pageviews" ? p.views : p.sitelinks);
