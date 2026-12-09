@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daily people puzzle</title>
+  <meta name="description" content="Guess today's mystery person in seven tries. A daily puzzle built with Wikipedia and Wikidata data.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="wordmark" href="./">
+        <span class="wordmark__mark" aria-hidden="true">?</span>
+        <span class="wordmark__text">
+          <span class="wordmark__title">Daily people puzzle</span>
+          <span class="wordmark__tagline">Guess the person in seven tries</span>
+        </span>
+      </a>
+      <div class="search" id="search" hidden>
+        <label class="visually-hidden" for="guess-input">Search for a person to guess</label>
+        <input id="guess-input" class="search__input" type="search" autocomplete="off"
+               placeholder="Search for a person…" role="combobox" aria-expanded="false"
+               aria-controls="suggestions" aria-autocomplete="list">
+        <ul id="suggestions" class="search__menu" role="listbox" hidden></ul>
+      </div>
+    </div>
+  </header>
+
+  <div class="page">
+    <main class="article" id="content">
+      <nav class="tabs" aria-label="Page sections">
+        <div class="tabs__left" role="tablist">
+          <button class="tab is-selected" role="tab" aria-selected="true" data-tab="game">Puzzle</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="help">How to play</button>
+        </div>
+        <div class="tabs__right" role="tablist">
+          <button class="tab" role="tab" aria-selected="false" data-tab="stats">Your stats</button>
+        </div>
+      </nav>
+
+      <h1 class="article__title" id="title">Today's puzzle</h1>
+      <div class="article__subtitle" id="subtitle">Loading…</div>
+
+      <!-- PUZZLE TAB -->
+      <section data-panel="game">
+        <div id="choose" hidden>
+          <p class="lead">Each day there are three categories. Pick <b>one</b>: harder categories are worth more points. You can only play one category per day.</p>
+          <div class="category-list" id="category-list"></div>
+        </div>
+
+        <div id="play" hidden>
+          <aside class="infobox" id="infobox" aria-label="Mystery person">
+            <div class="infobox__title" id="ib-name">Mystery person</div>
+            <div class="infobox__image" id="ib-image">
+              <div class="infobox__silhouette" aria-hidden="true"></div>
+            </div>
+            <div class="infobox__caption" id="ib-caption">The photo appears as a clue after guess 5.</div>
+            <table class="infobox__table">
+              <tbody id="ib-rows"></tbody>
+            </table>
+          </aside>
+
+          <p class="lead" id="play-lead"></p>
+          <div class="hatnote" id="status" role="status"></div>
+
+          <h2 class="section-heading">Guesses</h2>
+          <div class="table-wrap">
+            <table class="wikitable" id="guesses">
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Person</th>
+                  <th scope="col">Born</th>
+                  <th scope="col">Gender</th>
+                  <th scope="col">Citizenship</th>
+                  <th scope="col">Occupation</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" title="Number of Wikipedia language editions with an article">Languages</th>
+                </tr>
+              </thead>
+              <tbody id="guess-rows">
+              </tbody>
+            </table>
+          </div>
+          <p class="legend">
+            <span class="swatch swatch--match"></span> Exact match
+            <span class="swatch swatch--close"></span> Close
+            <span class="swatch swatch--miss"></span> No match
+            &nbsp;·&nbsp; ↑ the answer's value is higher, ↓ lower
+          </p>
+
+          <div id="result" class="result" hidden></div>
+        </div>
+      </section>
+
+      <!-- HELP TAB -->
+      <section data-panel="help" hidden>
+        <p class="lead">Guess the mystery person of the day in seven tries.</p>
+        <h2 class="section-heading">Rules</h2>
+        <ul>
+          <li>Each day you see three categories of people. Choose one to play. Your choice is final for the day.</li>
+          <li>Type a name in the search box and pick a person. Every guess is compared with the mystery person.</li>
+          <li>Green means a match. Yellow means close: born within 10 years, a citizen of a country on the same continent, a related occupation, or within 10% on language count.</li>
+          <li>After your fifth guess, a clue appears: the person's photo and short description.</li>
+          <li>Facts that match are filled in on the mystery person's infobox as you go.</li>
+        </ul>
+        <h2 class="section-heading">Scoring</h2>
+        <p>Points for a win are <b>8 minus the number of guesses</b> (7 for a first-try win, 1 for a win on the seventh), multiplied by the category's difficulty:</p>
+        <table class="wikitable">
+          <thead><tr><th>Difficulty</th><th>Multiplier</th><th>Best score</th></tr></thead>
+          <tbody>
+            <tr><td>Easy</td><td>×1</td><td>7</td></tr>
+            <tr><td>Medium</td><td>×2</td><td>14</td></tr>
+            <tr><td>Hard</td><td>×3</td><td>21</td></tr>
+          </tbody>
+        </table>
+        <p>Difficulty comes from how often the people in a category are looked up on Wikipedia.</p>
+        <h2 class="section-heading">About the data</h2>
+        <p>People, dates, countries and occupations come from <a href="https://www.wikidata.org/">Wikidata</a>, popularity from Wikipedia page views, and photos from <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>. Data was last refreshed <span id="built-at">recently</span>.</p>
+      </section>
+
+      <!-- STATS TAB -->
+      <section data-panel="stats" hidden>
+        <p class="lead">Your stats are kept only in this browser.</p>
+        <table class="wikitable" id="stats-table"><tbody></tbody></table>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <p>Built with data from <a href="https://www.wikidata.org/">Wikidata</a> (CC0) and <a href="https://www.wikipedia.org/">Wikipedia</a> page views. Photos from <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>; see each file page for its license.</p>
+    <p>This is an independent game and is not affiliated with or endorsed by the Wikimedia Foundation.</p>
+  </footer>
+
+  <script src="game.js" type="module"></script>
+</body>
+</html>
