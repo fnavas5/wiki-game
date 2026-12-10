@@ -1,0 +1,507 @@
+// Daily people puzzle: all game logic runs in the browser.
+// Data comes from data/people.json, made by scripts/build-people.mjs.
+// Progress and stats are stored in localStorage (no accounts, no server).
+
+const MAX_GUESSES = 7;
+const CLUE_AFTER = 5; // the clue appears once this many guesses are used
+const STORAGE_KEY = 'people-puzzle-v1';
+const EPOCH = Date.UTC(2026, 11, 1); // puzzle #1 is 1 December 2026
+
+const $ = (sel) => document.querySelector(sel);
+const el = (tag, attrs = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c != null) node.append(c);
+  return node;
+};
+
+// ---- Dates and seeded randomness -------------------------------------------
+// Everyone gets the same puzzle on the same local calendar date.
+function todayKey(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function puzzleNumber(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return Math.floor((Date.UTC(y, m - 1, d) - EPOCH) / 86400000) + 1;
+}
+function hash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+function rng(seed) {
+  let a = hash(seed);
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffle(list, rand) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+// Three categories per day, aiming for one of each difficulty.
+function dailyCategories(categories, key) {
+  const rand = rng(`cats:${key}`);
+  const mixed = shuffle(categories, rand);
+  const picks = [];
+  for (const tier of ['easy', 'medium', 'hard']) {
+    const c = mixed.find((x) => x.tier === tier && !picks.includes(x));
+    if (c) picks.push(c);
+  }
+  for (const c of mixed) if (picks.length < 3 && !picks.includes(c)) picks.push(c);
+  const order = { easy: 0, medium: 1, hard: 2 };
+  return picks.sort((a, b) => order[a.tier] - order[b.tier]);
+}
+
+// The answer for a category on a given day. Walking a fixed shuffle of the
+// category by puzzle number means nobody repeats until the list runs out.
+function dailyAnswer(category, key) {
+  const order = shuffle(category.people, rng(`answers:${category.id}`));
+  const n = puzzleNumber(key);
+  return order[((n % order.length) + order.length) % order.length];
+}
+
+// ---- Storage ----------------------------------------------------------------
+function load() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) ?? { days: {} }; }
+  catch { return { days: {} }; }
+}
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
+
+// ---- Comparing a guess with the answer --------------------------------------
+function mainOccupation(person, category) {
+  return category.mainOccupations.find((o) => person.occupations.includes(o)) ?? person.occupations[0];
+}
+function lifeStatus(p) { return p.died == null ? 'Living' : `Died ${formatYear(p.died)}`; }
+function formatYear(y) { return y < 0 ? `${-y} BC` : String(y); }
+function arrow(guess, answer) { return answer > guess ? ' ↑' : answer < guess ? ' ↓' : ''; }
+
+function compare(guess, answer, category) {
+  const cells = {};
+  // Born
+  const gap = Math.abs(guess.born - answer.born);
+  cells.born = {
+    text: formatYear(guess.born) + arrow(guess.born, answer.born),
+    state: gap === 0 ? 'match' : gap <= 10 ? 'close' : 'miss',
+  };
+  // Gender
+  cells.gender = { text: guess.gender, state: guess.gender === answer.gender ? 'match' : 'miss' };
+  // Citizenship
+  const sharedCountry = guess.countries.some((c) => answer.countries.includes(c));
+  const sharedContinent = guess.continents.some((c) => answer.continents.includes(c));
+  cells.country = {
+    text: sharedCountry ? guess.countries.find((c) => answer.countries.includes(c)) : guess.country,
+    state: sharedCountry ? 'match' : sharedContinent ? 'close' : 'miss',
+  };
+  // Occupation
+  const occ = mainOccupation(guess, category);
+  cells.occupation = {
+    text: occ,
+    state: answer.occupations.includes(occ)
+      ? 'match'
+      : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
+  };
+  // Living or dead
+  const sameStatus = (guess.died == null) === (answer.died == null);
+  cells.status = {
+    text: lifeStatus(guess) + (sameStatus && guess.died != null ? arrow(guess.died, answer.died) : ''),
+    state: !sameStatus ? 'miss' : guess.died === answer.died ? 'match' : 'close',
+  };
+  // Languages (number of Wikipedia editions)
+  const ratio = Math.abs(guess.sitelinks - answer.sitelinks) / answer.sitelinks;
+  cells.languages = {
+    text: guess.sitelinks + arrow(guess.sitelinks, answer.sitelinks),
+    state: guess.sitelinks === answer.sitelinks ? 'match' : ratio <= 0.1 ? 'close' : 'miss',
+  };
+  return cells;
+}
+const COLUMNS = ['born', 'gender', 'country', 'occupation', 'status', 'languages'];
+
+// ---- App state --------------------------------------------------------------
+let data, peopleById, store, key, day, category, answer, pool;
+
+async function init() {
+  const res = await fetch('data/people.json');
+  data = await res.json();
+  peopleById = new Map(data.people.map((p) => [p.id, p]));
+  store = load();
+  key = todayKey();
+  day = store.days[key];
+
+  $('#built-at').textContent = new Date(data.builtAt).toLocaleDateString(undefined, { dateStyle: 'long' });
+  $('#subtitle').textContent = `Puzzle #${puzzleNumber(key)} · ${new Date().toLocaleDateString(undefined, { dateStyle: 'full' })}`;
+
+  setupTabs();
+  setupSearch();
+  setupReports();
+  if (day?.category) startCategory(day.category, false);
+  else showChooser();
+}
+
+function showChooser() {
+  $('#choose').hidden = false;
+  $('#play').hidden = true;
+  $('#search').hidden = true;
+  const list = $('#category-list');
+  list.replaceChildren();
+  for (const c of dailyCategories(data.categories, key)) {
+    list.append(
+      el('button', { class: 'category-card', type: 'button', onclick: () => startCategory(c.id, true) },
+        el('span', { class: 'category-card__name' }, c.name),
+        el('span', {}, el('span', { class: `tier tier--${c.tier}` }, `${cap(c.tier)} · ×${c.multiplier} points`)),
+        el('span', { class: 'category-card__meta' }, `${c.people.length} possible people`),
+      ),
+    );
+  }
+}
+
+function startCategory(categoryId, isNew) {
+  category = data.categories.find((c) => c.id === categoryId);
+  if (!category) { delete store.days[key]; save(); return showChooser(); }
+  answer = peopleById.get(dailyAnswer(category, key));
+  pool = category.people.map((id) => peopleById.get(id)).filter(Boolean);
+  if (isNew) {
+    day = store.days[key] = { category: categoryId, guesses: [], done: false, won: false, points: 0 };
+    save();
+  }
+  $('#choose').hidden = true;
+  $('#play').hidden = false;
+  $('#title').textContent = category.name;
+  $('#play-lead').replaceChildren(
+    'Today\'s mystery person is one of the ',
+    el('b', {}, category.name.toLowerCase()),
+    '. ',
+    el('span', { class: `tier tier--${category.tier}` }, `${cap(category.tier)} · ×${category.multiplier}`),
+    ` Use the search box at the top to make up to ${MAX_GUESSES} guesses.`,
+  );
+  render();
+}
+
+function render() {
+  const guesses = day.guesses.map((id) => peopleById.get(id)).filter(Boolean);
+  const done = day.done;
+
+  // Search box
+  $('#search').hidden = done;
+  const input = $('#guess-input');
+  input.disabled = done;
+  if (!done) input.placeholder = `Guess ${guesses.length + 1} of ${MAX_GUESSES}: search for a person…`;
+
+  // Status line
+  const left = MAX_GUESSES - guesses.length;
+  $('#status').textContent = done
+    ? ''
+    : guesses.length >= CLUE_AFTER
+      ? `Clue unlocked: see the photo and description in the infobox. ${left} ${left === 1 ? 'guess' : 'guesses'} left.`
+      : `${left} guesses left. A clue unlocks after guess ${CLUE_AFTER}.`;
+
+  // Guess rows, plus empty rows for the guesses still to come
+  const rows = $('#guess-rows');
+  rows.replaceChildren();
+  guesses.forEach((g, i) => {
+    const cells = compare(g, answer, category);
+    const isAnswer = g.id === answer.id;
+    const tr = el('tr', { class: i === guesses.length - 1 && justGuessed ? 'is-new' : '' },
+      el('td', {}, String(i + 1)),
+      el('td', { class: `person ${isAnswer ? 'match' : ''}` },
+        el('a', { href: wikiUrl(g), target: '_blank', rel: 'noopener' }, g.name),
+        el('small', {}, g.description),
+      ),
+      COLUMNS.map((c) => el('td', { class: cells[c].state }, cells[c].text)),
+    );
+    rows.append(tr);
+  });
+  for (let i = guesses.length; i < MAX_GUESSES && !done; i++) {
+    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i + 1 === CLUE_AFTER + 1 ? 'Clue unlocks before this guess' : '')));
+  }
+  justGuessed = false;
+
+  renderInfobox(guesses);
+  renderResult(guesses);
+}
+
+// The mystery person's infobox fills in as facts are matched.
+function renderInfobox(guesses) {
+  const showAll = day.done;
+  const clue = showAll || guesses.length >= CLUE_AFTER;
+  const known = {};
+  for (const g of guesses) {
+    const cells = compare(g, answer, category);
+    // Show what the matching guess revealed, not more (an occupation match
+    // reveals that one occupation, not the full list).
+    for (const c of COLUMNS) if (cells[c].state === 'match') known[c] = cells[c].text.replace(/ [↑↓]$/, '');
+  }
+  const values = {
+    born: formatYear(answer.born),
+    gender: answer.gender,
+    country: answer.country,
+    occupation: answer.occupations.slice(0, 3).join(', '),
+    status: lifeStatus(answer),
+    languages: `${answer.sitelinks} Wikipedias`,
+  };
+  const labels = { born: 'Born', gender: 'Gender', country: 'Citizenship', occupation: 'Occupation', status: 'Status', languages: 'Articles in' };
+
+  $('#ib-name').textContent = showAll ? answer.name : 'Mystery person';
+  const img = $('#ib-image');
+  const caption = $('#ib-caption');
+  if (clue && answer.image) {
+    img.replaceChildren(el('img', { src: answer.image.src, alt: showAll ? answer.name : 'Photo of the mystery person', loading: 'lazy' }));
+  } else {
+    img.replaceChildren(el('div', { class: 'infobox__silhouette', 'aria-hidden': 'true' }));
+  }
+  if (clue) {
+    caption.replaceChildren(
+      answer.description ? cap(hideDates(answer.description)) : 'No description available.',
+      answer.image ? el('span', {}, ' (', el('a', { href: answer.image.page, target: '_blank', rel: 'noopener' }, 'photo'), ')') : '',
+    );
+  } else {
+    caption.textContent = `A photo and description appear as a clue after guess ${CLUE_AFTER}.`;
+  }
+
+  $('#ib-rows').replaceChildren(
+    ...COLUMNS.map((c) => {
+      const show = showAll || known[c];
+      return el('tr', {},
+        el('th', { scope: 'row' }, labels[c]),
+        el('td', { class: known[c] ? 'known' : show ? '' : 'unknown' }, showAll ? values[c] : known[c] ?? '?'),
+      );
+    }),
+  );
+}
+
+function renderResult(guesses) {
+  const box = $('#result');
+  if (!day.done) { box.hidden = true; return; }
+  box.hidden = false;
+  box.className = `result ${day.won ? 'is-win' : 'is-loss'}`;
+  const grid = guesses.map((g) => {
+    const cells = compare(g, answer, category);
+    const icons = COLUMNS.map((c) => ({ match: '🟩', close: '🟨', miss: '⬜' })[cells[c].state]);
+    return icons.join('') + (g.id === answer.id ? ' ✅' : '');
+  }).join('\n');
+  const headline = day.won
+    ? `You got it in ${guesses.length}! +${day.points} points`
+    : 'Out of guesses';
+  const shareText = `Daily people puzzle #${puzzleNumber(key)} · ${category.name} (×${category.multiplier})\n` +
+    `${day.won ? guesses.length : 'X'}/${MAX_GUESSES} · ${day.points} points\n${grid}`;
+
+  const shareBtn = el('button', { class: 'button', type: 'button', onclick: async () => {
+    try { await navigator.clipboard.writeText(shareText); shareBtn.textContent = 'Copied!'; }
+    catch { shareBtn.textContent = 'Could not copy'; }
+  } }, 'Copy result');
+
+  box.replaceChildren(
+    el('h2', {}, headline),
+    el('p', {}, 'The answer was ', el('a', { href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, el('b', {}, answer.name)),
+      answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
+    el('pre', {}, grid),
+    el('p', {}, shareBtn, ' ', el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    el('ul', { class: 'result__links' },
+      el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
+      el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
+      el('li', {}, el('a', { href: 'https://donate.wikimedia.org/', target: '_blank', rel: 'noopener' }, 'Donate to Wikipedia')),
+      el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: openReport }, 'Report a problem')),
+    ),
+  );
+}
+
+let justGuessed = false;
+function makeGuess(person) {
+  if (day.done || day.guesses.includes(person.id)) return;
+  day.guesses.push(person.id);
+  justGuessed = true;
+  if (person.id === answer.id) {
+    day.done = true; day.won = true;
+    day.points = (MAX_GUESSES + 1 - day.guesses.length) * category.multiplier;
+  } else if (day.guesses.length >= MAX_GUESSES) {
+    day.done = true; day.won = false; day.points = 0;
+  }
+  save();
+  render();
+  if (day.done) $('#result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// ---- Search (typeahead) ------------------------------------------------------
+function normalize(s) {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+function setupSearch() {
+  const input = $('#guess-input');
+  const menu = $('#suggestions');
+  let items = [];
+  let active = -1;
+
+  const close = () => { menu.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const choose = (p) => { input.value = ''; close(); makeGuess(p); input.focus(); };
+  const highlight = (i) => {
+    active = i;
+    [...menu.children].forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
+    if (i >= 0) {
+      menu.children[i]?.scrollIntoView({ block: 'nearest' });
+      input.setAttribute('aria-activedescendant', `sugg-${i}`);
+    }
+  };
+
+  input.addEventListener('input', () => {
+    const q = normalize(input.value.trim());
+    if (!q) return close();
+    const words = q.split(/\s+/);
+    items = pool
+      .filter((p) => !day.guesses.includes(p.id))
+      .map((p) => ({ p, n: normalize(p.name) }))
+      .filter(({ n }) => words.every((w) => n.includes(w)))
+      .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.localeCompare(b.n))
+      .slice(0, 8)
+      .map(({ p }) => p);
+    menu.replaceChildren(
+      ...(items.length
+        ? items.map((p, i) => el('li', { id: `sugg-${i}`, class: 'search__item', role: 'option', 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); choose(p); } },
+            el('span', { class: 'search__item-name' }, p.name),
+            el('span', { class: 'search__item-desc' }, p.description),
+          ))
+        : [el('li', { class: 'search__item search__item--empty' }, `No one called that in ${category.name.toLowerCase()}`)]),
+    );
+    menu.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    highlight(items.length ? 0 : -1);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (menu.hidden) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); highlight(Math.min(active + 1, items.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); highlight(Math.max(active - 1, 0)); }
+    else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(items[active]); }
+    else if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 100));
+}
+
+// ---- Tabs and stats ---------------------------------------------------------
+function setupTabs() {
+  for (const tab of document.querySelectorAll('.tab[data-tab]')) {
+    tab.addEventListener('click', () => {
+      for (const t of document.querySelectorAll('.tab[data-tab]')) {
+        t.classList.toggle('is-selected', t === tab);
+        t.setAttribute('aria-selected', String(t === tab));
+      }
+      for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== tab.dataset.tab;
+      const titles = { help: 'How to play', stats: 'Your stats' };
+      $('#title').textContent = titles[tab.dataset.tab] ?? (category && day?.category ? category.name : "Today's puzzle");
+      if (tab.dataset.tab === 'stats') renderStats();
+    });
+  }
+}
+
+function renderStats() {
+  const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
+  const wins = days.filter(([, d]) => d.won);
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0);
+  // Streak: consecutive puzzle numbers won, ending today or yesterday.
+  let streak = 0, best = 0, run = 0, prev = null;
+  for (const [k, d] of days) {
+    const n = puzzleNumber(k);
+    run = d.won ? (prev !== null && n === prev + 1 ? run + 1 : 1) : 0;
+    best = Math.max(best, run);
+    prev = d.won ? n : null;
+  }
+  const lastWin = wins.at(-1);
+  const today = puzzleNumber(key);
+  if (lastWin && today - puzzleNumber(lastWin[0]) <= 1) streak = run;
+  const rows = [
+    ['Puzzles played', days.length],
+    ['Wins', `${wins.length}${days.length ? ` (${Math.round((wins.length / days.length) * 100)}%)` : ''}`],
+    ['Total points', points],
+    ['Current streak', streak],
+    ['Best streak', best],
+  ];
+  $('#stats-table tbody').replaceChildren(...rows.map(([k, v]) => el('tr', {}, el('th', { scope: 'row', style: 'text-align:left' }, k), el('td', {}, String(v)))));
+}
+
+// ---- Problem reports ----------------------------------------------------------
+// Sends free-text reports to /api/report (a Vercel function that stores them).
+function openReport() {
+  const dialog = $('#report-dialog');
+  $('#report-status').textContent = '';
+  $('#report-status').className = 'report-status';
+  $('#report-send').disabled = false;
+  // Once today's puzzle is over, point straight at the answer's Wikidata item.
+  const help = $('#report-wikidata');
+  if (day?.done && answer) {
+    help.replaceChildren('Facts come from Wikidata, which anyone can edit. You can check or fix ',
+      el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, `${answer.name}'s facts`),
+      ' yourself.');
+  }
+  dialog.showModal();
+  $('#report-message').focus();
+}
+
+function setupReports() {
+  const dialog = $('#report-dialog');
+  const form = $('#report-form');
+  const status = $('#report-status');
+  $('#report-open').addEventListener('click', openReport);
+  $('#report-open-footer').addEventListener('click', openReport);
+  $('#report-close').addEventListener('click', () => dialog.close());
+  $('#report-cancel').addEventListener('click', () => dialog.close());
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const send = $('#report-send');
+    send.disabled = true;
+    status.className = 'report-status';
+    status.textContent = 'Sending…';
+    const payload = {
+      kind: form.kind.value,
+      message: form.message.value,
+      website: form.website.value,
+      puzzle: puzzleNumber(key),
+      date: key,
+      category: day?.category ?? null,
+      answer: day?.category ? answer?.id : null,
+      guesses: day?.guesses ?? [],
+      finished: Boolean(day?.done),
+      dataBuiltAt: data?.builtAt,
+    };
+    try {
+      const res = await fetch('/api/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || 'Something went wrong.');
+      status.className = 'report-status is-ok';
+      status.textContent = 'Thank you! Your report was sent.';
+      form.message.value = '';
+      setTimeout(() => dialog.open && dialog.close(), 1800);
+    } catch (err) {
+      status.className = 'report-status is-error';
+      status.textContent = `Sorry, the report could not be sent. ${err.message === 'Failed to fetch' ? 'Check your connection.' : err.message}`;
+      send.disabled = false;
+    }
+  });
+}
+
+// ---- Helpers -----------------------------------------------------------------
+function editUrl(p) { return `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(p.wiki.replaceAll(' ', '_'))}&veaction=edit`; }
+function wikiUrl(p) { return `https://en.wikipedia.org/wiki/${encodeURIComponent(p.wiki.replaceAll(' ', '_'))}`; }
+function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+// The clue should not give away the birth year: drop "(1915–1982)", "(born 1947)".
+function hideDates(s) { return s.replace(/\s*\([^)]*\d{3,4}[^)]*\)/g, '').trim(); }
+
+init().catch((err) => {
+  console.error(err);
+  $('#subtitle').textContent = 'Sorry, the puzzle could not load. Please refresh the page.';
+});

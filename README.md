@@ -1,2 +1,181 @@
 # wiki-game
-a game based on stuff on wiki
+
+A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
+**proof of concept**: one game mode (people), English only, no accounts, no ads.
+
+## How the game works
+
+- Every day the player sees **three categories** of people (for example
+  "Athletes" or "Scientists and inventors") and picks **one**. That choice is
+  final for the day.
+- They have **7 guesses** to find the mystery person. Each guess is compared
+  with the answer on six facts: birth year, gender, citizenship, occupation,
+  living or dead, and how many Wikipedia language editions have an article.
+  Green is a match, yellow is close, and arrows say whether the answer is higher
+  or lower.
+- After guess **5** a clue appears: the person's photo and short description.
+- **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
+  category's difficulty: easy ×1, medium ×2, hard ×3.
+- Progress, points and streaks are saved in the player's browser
+  (`localStorage`). Nothing is sent to a server.
+
+## What's in the repository
+
+| Path | What it is |
+| --- | --- |
+| `public/` | The whole website. These files are what gets hosted. |
+| `public/index.html`, `style.css`, `game.js` | The page, its wiki-style look, and the game logic. |
+| `public/data/people.json` | The people and categories the game uses. Made by the build script. |
+| `scripts/categories.mjs` | The list of categories and which Wikidata occupations belong to each. |
+| `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
+| `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
+| `vercel.json` | Tells Vercel to serve the `public/` folder. |
+
+The live site never calls Wikipedia or Wikidata. Only photos are loaded from
+Wikimedia Commons. The one server-side piece is `api/report.js`, for problem
+reports.
+
+## Refreshing the data
+
+You need [Node.js](https://nodejs.org/) 18 or newer (download the "LTS" installer).
+Then, in a terminal, inside this folder:
+
+```sh
+npm run build-data
+```
+
+It takes about 5–15 minutes. What it does:
+
+1. Asks Wikidata for people (`P31 = Q5`) with each occupation listed in
+   `scripts/categories.mjs` who have articles in at least 40 Wikipedia language
+   editions.
+2. Fetches the facts the game compares, plus a photo and description.
+3. Ranks people by English Wikipedia page views over the last 12 months. If the
+   page views API refuses (it limits busy cloud servers), it ranks by the number
+   of language editions instead. `people.json` records which was used in
+   `popularityMeasure`.
+4. Keeps the top 25% of each category (between 60 and 250 people) and sets each
+   category's difficulty from its median popularity.
+
+Settings such as the 25% cut and the difficulty thresholds are at the top of
+`scripts/build-people.mjs`. To add or change a category, edit
+`scripts/categories.mjs` and run the script again.
+
+### Getting real pageviews (step by step, on a Mac)
+
+The data file in the repository was built on a cloud server that the Wikimedia
+Pageviews API turned away, so it ranks people by language-edition count. Your
+own computer's internet connection should be allowed. To rebuild with real
+pageviews:
+
+1. Install Node.js: go to <https://nodejs.org/>, download the **LTS** installer
+   for macOS, and run it.
+2. Get the code. Open the **Terminal** app and run these lines one at a time:
+   ```sh
+   cd ~/dev
+   git clone https://github.com/fnavas5/wiki-game.git
+   cd wiki-game
+   ```
+   (To work on a pull request's branch before it's merged, also run
+   `git checkout <branch-name>`.)
+3. Build the data:
+   ```sh
+   npm run build-data
+   ```
+   Watch for the line `Getting pageviews for … people`. If it finishes without
+   saying "Pageviews API is not answering", you have real pageviews. It takes
+   about 15–25 minutes because it politely asks for one person at a time.
+4. Check the result: `grep -o '"popularityMeasure":"[a-z]*"' public/data/people.json`
+   should print `"popularityMeasure":"pageviews"`.
+5. Save it to GitHub:
+   ```sh
+   git add public/data/people.json
+   git commit -m "Rebuild people data with pageviews"
+   git push
+   ```
+   Vercel picks up the change and updates the site.
+
+If you are re-running only to tune settings, `USE_CACHE=1 npm run build-data`
+reuses the last Wikidata download (saved in `.cache/`) and only redoes the
+ranking.
+
+## Collecting problem reports
+
+Every page has a **Report a problem** link. Players pick a type (wrong fact,
+confusing, bug, idea, other) and write a message. The report also records the
+puzzle number, category, the day's answer and their guesses, so you can see what
+they saw. No names, emails or IP addresses are stored. Each connection can send
+at most 5 reports an hour.
+
+Reports are saved in a free Upstash Redis database that you add from Vercel. You
+do this once, after the site is on Vercel:
+
+1. In your Vercel project, open the **Storage** tab and click **Create Database**
+   (or **Browse Marketplace**). Choose **Upstash → Redis**, pick the free plan
+   and a region near you, and connect it to the **wiki-game** project. Vercel
+   adds the database's address and token to the project for you.
+2. Choose a long password for reading reports. In **Settings → Environment
+   Variables**, add `REPORTS_KEY` with that password as the value.
+3. Open **Deployments**, click the **⋯** menu on the newest one, and choose
+   **Redeploy** so the new settings take effect.
+4. To read reports, open
+   `https://<your-site>.vercel.app/api/report?key=<your password>`.
+   You'll see a table of the newest 500 reports with links to the Wikidata
+   items involved, and a link to download them all as JSON. Keep the password
+   private: anyone with it can read the reports.
+
+Until the database is connected, the form politely tells players that reports
+aren't set up yet. The form doesn't work with `npm start` (that only serves the
+files); it works on Vercel, including in pull request previews.
+
+## Trying it on your computer
+
+```sh
+npm start
+```
+
+Then open the address it prints (usually http://localhost:3000).
+
+## Putting it online with Vercel (free)
+
+Vercel hosts static websites like this one for free and updates the site every
+time the `main` branch on GitHub changes.
+
+1. Go to <https://vercel.com/signup> and choose **Continue with GitHub**. Pick the
+   free **Hobby** plan.
+2. On your Vercel dashboard click **Add New… → Project**.
+3. Find **wiki-game** in the list of your GitHub repositories and click **Import**.
+   If it isn't listed, click **Adjust GitHub App Permissions** and give Vercel
+   access to the repository.
+4. Leave every setting as it is (Framework Preset: **Other**). `vercel.json`
+   already tells Vercel what to do. Click **Deploy**.
+5. After about a minute you get an address like `wiki-game-xxxx.vercel.app`.
+   That's your live game.
+
+From then on, merging a pull request into `main` updates the site
+automatically, and every pull request gets its own preview address so you can
+try changes before merging. You can add your own domain later under
+**Project → Settings → Domains**.
+
+## Data and credits
+
+- People data: [Wikidata](https://www.wikidata.org/), CC0.
+- Popularity: [Wikimedia Pageviews API](https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/).
+- Photos: [Wikimedia Commons](https://commons.wikimedia.org/). Each photo links
+  to its file page, which shows its author and license.
+- Every page links to [donate to Wikipedia](https://donate.wikimedia.org/) and to
+  learn to edit Wikipedia and Wikidata. After each puzzle, players get links to
+  improve that person's article and fix their facts on Wikidata.
+- Look and feel: colours and type follow the
+  [Wikimedia Codex](https://doc.wikimedia.org/codex/) design tokens. The site
+  does not use Wikipedia's name or logo as its own branding and says it is not
+  affiliated with the Wikimedia Foundation.
+
+## Not in this version yet
+
+- Proper topic categories built from Wikidata classes (the "deeper category
+  conversation" still to come), with difficulty from page views.
+- Other languages.
+- Accounts and server-side leaderboards.
+- Advertising.
+- A name for the game.

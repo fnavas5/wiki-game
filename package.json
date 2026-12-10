@@ -1,0 +1,14 @@
+{
+  "name": "wiki-game",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A daily people-guessing puzzle built with Wikidata and Wikipedia data.",
+  "type": "module",
+  "scripts": {
+    "build-data": "node scripts/build-people.mjs",
+    "start": "npx --yes serve public"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
