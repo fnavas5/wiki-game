@@ -1,5 +1,7 @@
 # Rebuilds public/data/people.json every week with fresh Wikipedia pageviews
 # and commits it to main, which makes Vercel redeploy the site.
+# Francisco approved this job to go live without a manual merge (2026-12-10).
+# It only ever changes public/data/people.json.
 #
 # Runs Sundays at 07:00 UTC (2 AM Eastern in winter, 3 AM in summer).
 # You can also run it by hand: GitHub → Actions → "Weekly data refresh" → Run workflow.
