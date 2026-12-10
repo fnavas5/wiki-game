@@ -14,7 +14,9 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
   Green is a match, yellow is close (birth or death year within 5 years), and
   arrows point toward the answer: ← earlier / → later for years, ↑ more / ↓
   fewer for languages.
-- After guess **5** a clue appears: the person's photo and short description.
+- After **3** wrong guesses a **Reveal hint** button unlocks (it flashes a few
+  times). Pressing it fades in the person's photo and short description. The
+  hint is never shown automatically.
 - **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
   category's difficulty: easy ×1, medium ×2, hard ×3.
 - Progress, points and streaks are saved in the player's browser
@@ -73,8 +75,12 @@ pageviews for the 365 days up to the day before. If the data changed, it commits
 - If Wikipedia's pageviews service refuses GitHub's servers, the job stops
   without changing anything and GitHub emails you. Running it again resumes where
   it stopped. If it keeps failing, use the steps below on your own computer.
-- Players who already started a puzzle keep their answer even if the refresh
-  lands mid-game.
+- Each day's categories and answers are fixed in advance in a `schedule` inside
+  `people.json` (four weeks ahead). A refresh adds new days but never changes a
+  day that is already scheduled, so everyone gets the same answer all day, even
+  if the refresh lands mid-game. Someone is not an answer again in the same
+  category for 90 days. `node scripts/schedule.mjs` tops up the schedule
+  without a full rebuild.
 
 ### Getting real pageviews by hand (step by step, on a Mac)
 

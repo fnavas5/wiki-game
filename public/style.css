@@ -217,6 +217,22 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 @keyframes reveal { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { tr.is-new td { animation: none; } }
 
+/* Hint: a button in the infobox. It flashes a few times when it unlocks. */
+.hint-note { display: block; margin-bottom: 0.4em; }
+.hint-button { margin: 0.2em 0 0.3em; }
+.hint-button.is-flashing { animation: hint-flash 0.7s ease-in-out 4; }
+@keyframes hint-flash {
+  0%, 100% { background: var(--background-color-interactive); box-shadow: none; }
+  50% { background: #fef6e7; border-color: var(--color-warning); box-shadow: 0 0 0 3px #fce8b8; }
+}
+/* The photo and description fade in gently instead of popping up. */
+.fade-in { opacity: 0; transition: opacity 1.6s ease-in; }
+.fade-in.is-loaded { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .hint-button.is-flashing { animation: none; border-color: var(--color-warning); }
+  .fade-in { transition: none; }
+}
+
 .legend { color: var(--color-subtle); font-size: 0.8125rem; }
 .swatch { display: inline-block; width: 0.9em; height: 0.9em; vertical-align: -0.1em; margin: 0 0.25em 0 0.75em; border: 1px solid var(--border-color-base); }
 .swatch:first-child { margin-left: 0; }
