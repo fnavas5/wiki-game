@@ -320,3 +320,13 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .quit__button.is-armed { border-color: var(--color-destructive); color: var(--color-destructive); }
 .quit__prompt { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; background: #fef6e7; border: 1px solid #fc3; border-radius: var(--border-radius-base); padding: 0.4em 0.6em; animation: reveal 0.6s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .quit__prompt { animation: none; } }
+/* Stats: guess distribution bars */
+.dist { max-width: 28rem; }
+.dist__row { display: flex; align-items: center; gap: 0.5rem; margin: 0.2rem 0; }
+.dist__label { width: 2.5rem; text-align: right; font-size: 0.875rem; color: var(--color-subtle, #54595d); }
+.dist__track { flex: 1; display: flex; align-items: center; gap: 0.4rem; }
+.dist__bar { display: block; height: 1.25rem; background: #a2a9b1; border-radius: 2px; }
+.dist__bar.is-today { background: var(--match-border); }
+.dist__bar.is-lost { background: #d0b0b0; }
+.dist__bar.is-lost.is-today { background: var(--color-destructive); }
+.dist__count { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
