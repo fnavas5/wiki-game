@@ -33,6 +33,7 @@
         <div class="tabs__left" role="tablist">
           <button class="tab is-selected" role="tab" aria-selected="true" data-tab="game">Puzzle</button>
           <button class="tab" role="tab" aria-selected="false" data-tab="help">How to play</button>
+          <button class="tab" role="tab" aria-selected="false" data-tab="leaderboard">Leaderboard</button>
         </div>
         <div class="tabs__right" role="tablist">
           <button class="tab" role="tab" aria-selected="false" data-tab="stats">Your stats</button>
@@ -119,6 +120,17 @@
         <p>Difficulty comes from how often the people in a category are looked up on Wikipedia.</p>
         <h2 class="section-heading">About the data</h2>
         <p>People, dates, countries and occupations come from <a href="https://www.wikidata.org/">Wikidata</a>, popularity from Wikipedia page views, and photos from <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>. Data was last refreshed <span id="built-at">recently</span>.</p>
+      </section>
+
+      <!-- LEADERBOARD TAB -->
+      <!-- PLACEHOLDER: the players and numbers are made up (see SAMPLE_LEADERBOARD
+           in game.js). There are no accounts or shared scores yet. -->
+      <section data-panel="leaderboard" hidden>
+        <div class="notice" role="note"><b>Preview:</b> these players and scores are examples, not real people. A real leaderboard is coming. For now, your own row uses the points saved in this browser.</div>
+        <table class="wikitable leaderboard" id="leaderboard-table">
+          <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Points</th><th scope="col">Wins</th><th scope="col">Best streak</th></tr></thead>
+          <tbody></tbody>
+        </table>
       </section>
 
       <!-- STATS TAB -->
