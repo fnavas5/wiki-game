@@ -3,6 +3,7 @@
 //   POST /api/report            saves one report (called by the game page)
 //   GET  /api/report?key=...    shows saved reports, newest first, as a page
 //   GET  /api/report?key=...&format=csv   downloads them all as a CSV file
+//   GET  /api/report?key=...&format=status  how full storage is (used by the weekly check)
 //
 // Reports are kept in an Upstash Redis database connected through the Vercel
 // Marketplace (see README, "Collecting problem reports"). Vercel adds the
@@ -12,7 +13,10 @@
 // No packages needed: this talks to Upstash's REST API with fetch.
 
 const MAX_MESSAGE = 2000;
-const MAX_REPORTS = 5000; // the list is trimmed to the newest 5,000
+// Room for 50,000 reports (about 25 MB, well inside Upstash's free 256 MB).
+// Past that the oldest are dropped, so download a CSV before it fills up.
+const MAX_REPORTS = 50000;
+const WARN_AT = 0.8; // warn when 80% full
 const RATE_LIMIT = 5; // reports per hour from one connection
 const KINDS = ['wrong-fact', 'confusing', 'bug', 'idea', 'other'];
 
@@ -85,6 +89,10 @@ export async function GET(request) {
   if (!key || url.searchParams.get('key') !== key) return new Response('Not found', { status: 404 });
   if (!REDIS_URL || !REDIS_TOKEN) return new Response('Database not connected', { status: 503 });
 
+  const [count] = await redis(['LLEN', 'reports']);
+  const status = { count, max: MAX_REPORTS, percent: Math.round((count / MAX_REPORTS) * 100), warn: count >= MAX_REPORTS * WARN_AT };
+  if (url.searchParams.get('format') === 'status') return json(status);
+
   // The page shows the newest 500; the CSV and JSON downloads include all.
   const wantsFile = ['csv', 'json'].includes(url.searchParams.get('format'));
   const [items] = await redis(['LRANGE', 'reports', 0, wantsFile ? -1 : 499]);
@@ -120,7 +128,11 @@ export async function GET(request) {
     <title>Player reports</title>
     <style>body{font:14px/1.5 sans-serif;margin:2rem;color:#202122}table{border-collapse:collapse}
     td,th{border:1px solid #a2a9b1;padding:4px 8px;vertical-align:top;text-align:left}th{background:#eaecf0}</style>
-    <h1>Player reports (${reports.length} newest)</h1>
+    <h1>Player reports</h1>
+    <p>Storage: ${status.count.toLocaleString('en-US')} of ${status.max.toLocaleString('en-US')} reports (${status.percent}% full).
+    Showing the newest ${reports.length}.</p>
+    ${status.warn ? `<p style="background:#fdf2d5;border:1px solid #ab7f2a;padding:8px 12px"><b>Storage is ${status.percent}% full.</b>
+    Download the CSV now. When it reaches 100%, the oldest reports are deleted to make room.</p>` : ''}
     <p><a href="?key=${encodeURIComponent(key)}&format=csv">Download all as CSV</a> (opens in Excel or Google Sheets)
     · <a href="?key=${encodeURIComponent(key)}&format=json">JSON</a></p>
     <table><tr><th>When (UTC)</th><th>Type</th><th>Message</th><th>Puzzle</th><th>Answer</th><th>Guesses</th></tr>${rows}</table>`;
