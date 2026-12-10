@@ -11,8 +11,9 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 - They have **7 guesses** to find the mystery person. Each guess is compared
   with the answer on six facts: birth year, gender, citizenship, occupation,
   living or dead, and how many Wikipedia language editions have an article.
-  Green is a match, yellow is close, and arrows say whether the answer is higher
-  or lower.
+  Green is a match, yellow is close (birth or death year within 5 years), and
+  arrows point toward the answer: ← earlier / → later for years, ↑ more / ↓
+  fewer for languages.
 - After guess **5** a clue appears: the person's photo and short description.
 - **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
   category's difficulty: easy ×1, medium ×2, hard ×3.

@@ -87,15 +87,19 @@ function mainOccupation(person, category) {
 }
 function lifeStatus(p) { return p.died == null ? 'Living' : `Died ${formatYear(p.died)}`; }
 function formatYear(y) { return y < 0 ? `${-y} BC` : String(y); }
+const CLOSE_YEARS = 5; // a birth or death year this near the answer's is "close"
+// Numbers: ↑ the answer's is higher, ↓ lower.
 function arrow(guess, answer) { return answer > guess ? ' ↑' : answer < guess ? ' ↓' : ''; }
+// Years: → the answer's is later (more recent), ← earlier.
+function timeArrow(guess, answer) { return answer > guess ? ' →' : answer < guess ? ' ←' : ''; }
 
 function compare(guess, answer, category) {
   const cells = {};
   // Born
   const gap = Math.abs(guess.born - answer.born);
   cells.born = {
-    text: formatYear(guess.born) + arrow(guess.born, answer.born),
-    state: gap === 0 ? 'match' : gap <= 10 ? 'close' : 'miss',
+    text: formatYear(guess.born) + timeArrow(guess.born, answer.born),
+    state: gap === 0 ? 'match' : gap <= CLOSE_YEARS ? 'close' : 'miss',
   };
   // Gender
   cells.gender = { text: guess.gender, state: guess.gender === answer.gender ? 'match' : 'miss' };
@@ -117,8 +121,13 @@ function compare(guess, answer, category) {
   // Living or dead
   const sameStatus = (guess.died == null) === (answer.died == null);
   cells.status = {
-    text: lifeStatus(guess) + (sameStatus && guess.died != null ? arrow(guess.died, answer.died) : ''),
-    state: !sameStatus ? 'miss' : guess.died === answer.died ? 'match' : 'close',
+    text: lifeStatus(guess) + (sameStatus && guess.died != null ? timeArrow(guess.died, answer.died) : ''),
+    // Both living is a match. Both dead: same year is a match, within
+    // CLOSE_YEARS is close, otherwise no match (before, any two deaths
+    // counted as close, even 50 years apart).
+    state: !sameStatus ? 'miss'
+      : guess.died === answer.died ? 'match'
+      : Math.abs(guess.died - answer.died) <= CLOSE_YEARS ? 'close' : 'miss',
   };
   // Languages (number of Wikipedia editions)
   const ratio = Math.abs(guess.sitelinks - answer.sitelinks) / answer.sitelinks;
@@ -244,7 +253,7 @@ function renderInfobox(guesses) {
     const cells = compare(g, answer, category);
     // Show what the matching guess revealed, not more (an occupation match
     // reveals that one occupation, not the full list).
-    for (const c of COLUMNS) if (cells[c].state === 'match') known[c] = cells[c].text.replace(/ [↑↓]$/, '');
+    for (const c of COLUMNS) if (cells[c].state === 'match') known[c] = cells[c].text.replace(/ [↑↓←→]$/, '');
   }
   const values = {
     born: formatYear(answer.born),
