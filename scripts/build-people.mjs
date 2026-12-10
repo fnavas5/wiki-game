@@ -19,6 +19,7 @@
 
 import { writeFile, readFile, mkdir } from "node:fs/promises";
 import { CATEGORIES } from "./categories.mjs";
+import { addSchedule } from "./schedule.mjs";
 
 // ---- Settings you may want to tweak ----------------------------------------
 const MIN_SITELINKS = Number(process.env.MIN_SITELINKS ?? 40); // first, rough popularity cut
@@ -460,6 +461,10 @@ async function main() {
     categories,
     people: [...people.values()].filter((p) => used.has(p.id)),
   };
+  // Keep the day-by-day answer schedule from the previous data, so this
+  // refresh can't change any day that is already scheduled.
+  const previous = await readFile(OUT, "utf8").then(JSON.parse).catch(() => null);
+  addSchedule(out, previous);
   await mkdir(new URL(".", OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(out));
   console.log(`Wrote ${out.people.length} people to public/data/people.json`);

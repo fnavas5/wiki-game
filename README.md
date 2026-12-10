@@ -72,8 +72,12 @@ pageviews for the 365 days up to the day before. If the data changed, it commits
 - If Wikipedia's pageviews service refuses GitHub's servers, the job stops
   without changing anything and GitHub emails you. Running it again resumes where
   it stopped. If it keeps failing, use the steps below on your own computer.
-- Players who already started a puzzle keep their answer even if the refresh
-  lands mid-game.
+- Each day's categories and answers are fixed in advance in a `schedule` inside
+  `people.json` (four weeks ahead). A refresh adds new days but never changes a
+  day that is already scheduled, so everyone gets the same answer all day, even
+  if the refresh lands mid-game. Someone is not an answer again in the same
+  category for 90 days. `node scripts/schedule.mjs` tops up the schedule
+  without a full rebuild.
 
 ### Getting real pageviews by hand (step by step, on a Mac)
 
