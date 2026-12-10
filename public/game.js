@@ -6,6 +6,7 @@
 import { dailyPuzzle, puzzleNumber, pickAnswer } from './daily.js';
 
 const MAX_GUESSES = 7;
+const IDLE_PROMPT_MS = 90 * 1000; // ask "too hard?" after this long without a guess
 const HINT_AFTER = 3; // the "Reveal hint" button unlocks after this many wrong guesses
 const STORAGE_KEY = 'people-puzzle-v1';
 
@@ -154,6 +155,7 @@ function startCategory(categoryId, isNew) {
     ` Use the search box at the top to make up to ${MAX_GUESSES} guesses.`,
   );
   render();
+  resetIdleTimer();
 }
 
 function render() {
@@ -197,6 +199,7 @@ function render() {
 
   renderInfobox(guesses);
   renderResult(guesses);
+  renderQuit();
   justGuessed = false;
 }
 
@@ -283,9 +286,9 @@ function renderResult(guesses) {
   }).join('\n');
   const headline = day.won
     ? `You got it in ${guesses.length}! +${day.points} points`
-    : 'Out of guesses';
+    : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
   const shareText = `Daily people puzzle #${puzzleNumber(key)} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}`;
+    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}`;
 
   const shareBtn = el('button', { class: 'button', type: 'button', onclick: async () => {
     try { await navigator.clipboard.writeText(shareText); shareBtn.textContent = 'Copied!'; }
@@ -302,7 +305,7 @@ function renderResult(guesses) {
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
       el('li', {}, el('a', { href: 'https://donate.wikimedia.org/', target: '_blank', rel: 'noopener' }, 'Donate to Wikipedia')),
-      el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: openReport }, 'Report a problem')),
+      el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: () => openReport() }, 'Report a problem')),
     ),
   );
 }
@@ -318,6 +321,8 @@ function revealHint() {
 function makeGuess(person) {
   if (day.done || day.guesses.includes(person.id)) return;
   day.guesses.push(person.id);
+  idlePrompt = false;
+  resetIdleTimer();
   justGuessed = true;
   if (person.id === answer.id) {
     day.done = true; day.won = true;
@@ -474,7 +479,69 @@ function renderStats() {
 
 // ---- Problem reports ----------------------------------------------------------
 // Sends free-text reports to /api/report (a Vercel function that stores them).
-function openReport() {
+// ---- Quitting -----------------------------------------------------------------
+// "I quit" needs two presses: the first asks "Are you sure?", the second
+// reveals the answer. After 90 seconds without a new guess the game gently
+// asks whether this one is too hard. Quitting counts as a loss (0 points, and
+// the win streak ends) and opens the report form pre-filled with
+// "This was too hard", so we learn which puzzles are too hard.
+let quitArmed = false, quitArmTimer = null, idlePrompt = false, idleTimer = null;
+
+function resetIdleTimer() {
+  clearTimeout(idleTimer);
+  if (!day || day.done) return;
+  idleTimer = setTimeout(() => {
+    if (day.done) return;
+    if (document.hidden) { // wait until they come back to the tab
+      document.addEventListener('visibilitychange', resetIdleTimer, { once: true });
+      return;
+    }
+    idlePrompt = true;
+    renderQuit();
+  }, IDLE_PROMPT_MS);
+}
+
+function renderQuit() {
+  const box = $('#quit');
+  if (!day || day.done) { box.hidden = true; clearTimeout(idleTimer); return; }
+  box.hidden = false;
+  const quitBtn = el('button', {
+    class: `button button--quiet quit__button${quitArmed ? ' is-armed' : ''}`,
+    type: 'button',
+    onclick: () => {
+      if (!quitArmed) {
+        quitArmed = true;
+        clearTimeout(quitArmTimer);
+        quitArmTimer = setTimeout(() => { quitArmed = false; renderQuit(); }, 6000);
+        return renderQuit();
+      }
+      giveUp();
+    },
+  }, quitArmed ? 'Are you sure? Press again to see the answer' : 'I quit');
+  if (idlePrompt) {
+    box.replaceChildren(el('div', { class: 'quit__prompt', role: 'status' },
+      el('span', {}, 'Is this one too hard? ',),
+      el('button', { class: 'button button--quiet', type: 'button', onclick: () => { idlePrompt = false; resetIdleTimer(); renderQuit(); $('#guess-input').focus(); } }, 'Keep trying'),
+      ' ',
+      el('button', { class: 'button quit__toohard', type: 'button', onclick: giveUp }, 'I quit, this is too hard'),
+    ));
+  } else {
+    box.replaceChildren(quitBtn);
+  }
+}
+
+function giveUp() {
+  if (day.done) return;
+  quitArmed = false; idlePrompt = false;
+  clearTimeout(quitArmTimer); clearTimeout(idleTimer);
+  day.done = true; day.won = false; day.gaveUp = true; day.points = 0;
+  save();
+  render();
+  $('#result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  openReport({ kind: 'too-hard', message: 'This was too hard.' });
+}
+
+function openReport(prefill) {
   const dialog = $('#report-dialog');
   $('#report-status').textContent = '';
   $('#report-status').className = 'report-status';
@@ -486,6 +553,11 @@ function openReport() {
       el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, `${answer.name}'s facts`),
       ' yourself.');
   }
+  // Quitting pre-fills "This was too hard"; other ways in start blank.
+  if (prefill?.kind) {
+    $('#report-kind').value = prefill.kind;
+    $('#report-message').value = prefill.message ?? '';
+  }
   dialog.showModal();
   $('#report-message').focus();
 }
@@ -494,8 +566,8 @@ function setupReports() {
   const dialog = $('#report-dialog');
   const form = $('#report-form');
   const status = $('#report-status');
-  $('#report-open').addEventListener('click', openReport);
-  $('#report-open-footer').addEventListener('click', openReport);
+  $('#report-open').addEventListener('click', () => openReport());
+  $('#report-open-footer').addEventListener('click', () => openReport());
   $('#report-close').addEventListener('click', () => dialog.close());
   $('#report-cancel').addEventListener('click', () => dialog.close());
 
@@ -515,6 +587,7 @@ function setupReports() {
       answer: day?.category ? answer?.id : null,
       guesses: day?.guesses ?? [],
       finished: Boolean(day?.done),
+      gaveUp: Boolean(day?.gaveUp),
       dataBuiltAt: data?.builtAt,
     };
     try {

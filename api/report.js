@@ -18,7 +18,7 @@ const MAX_MESSAGE = 2000;
 const MAX_REPORTS = 50000;
 const WARN_AT = 0.8; // warn when 80% full
 const RATE_LIMIT = 5; // reports per hour from one connection
-const KINDS = ['wrong-fact', 'confusing', 'bug', 'idea', 'other'];
+const KINDS = ['too-hard', 'wrong-fact', 'confusing', 'bug', 'idea', 'other'];
 
 const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -77,6 +77,7 @@ export async function POST(request) {
     answer: clip(body.answer, 20), // Wikidata ID of the day's answer
     guesses: Array.isArray(body.guesses) ? body.guesses.slice(0, 7).map((g) => clip(g, 20)) : [],
     finished: Boolean(body.finished),
+    gaveUp: Boolean(body.gaveUp),
     dataBuiltAt: clip(body.dataBuiltAt, 40),
   };
   await redis(['LPUSH', 'reports', JSON.stringify(report)], ['LTRIM', 'reports', 0, MAX_REPORTS - 1]);

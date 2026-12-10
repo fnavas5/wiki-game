@@ -85,6 +85,8 @@
 
           <p class="lead" id="play-lead"></p>
           <div class="hatnote" id="status" role="status"></div>
+          <!-- Quit: a button, plus a gentle "too hard?" prompt after 90 seconds without a guess -->
+          <div class="quit" id="quit" hidden></div>
 
           <h2 class="section-heading">Guesses</h2>
           <div class="table-wrap">
@@ -127,6 +129,7 @@
           <li>Arrows point the way to the answer. For years, ← means the answer was born (or died) earlier and → later. For languages, ↑ means more and ↓ fewer.</li>
           <li>Need help? After three guesses you can press <b>Reveal hint</b> to see the person's photo and short description. The hint is never shown unless you ask for it.</li>
           <li>Facts that match are filled in on the mystery person's infobox as you go.</li>
+          <li>Too hard? Press <b>I quit</b> twice to see the answer. It counts as a loss (no points, and your streak ends), and you can tell us it was too hard so we can tune the puzzles.</li>
         </ul>
         <h2 class="section-heading">Scoring</h2>
         <p>Points for a win are <b>8 minus the number of guesses</b> (7 for a first-try win, 1 for a win on the seventh), multiplied by the category's difficulty:</p>
@@ -172,6 +175,7 @@
         <p>Found a wrong fact, something confusing, or a bug? Tell us and we'll use it to improve the game. Please don't include personal information.</p>
         <label class="field-label" for="report-kind">What kind of problem?</label>
         <select id="report-kind" name="kind" class="select">
+          <option value="too-hard">This was too hard</option>
           <option value="wrong-fact">A fact is wrong</option>
           <option value="confusing">Something is confusing</option>
           <option value="bug">Something doesn't work</option>
