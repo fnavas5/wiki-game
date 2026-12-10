@@ -3,7 +3,7 @@
 // Progress and stats are stored in localStorage (no accounts, no server).
 
 const MAX_GUESSES = 7;
-const CLUE_AFTER = 5; // the clue appears once this many guesses are used
+const HINT_AFTER = 3; // the "Reveal hint" button unlocks after this many wrong guesses
 const STORAGE_KEY = 'people-puzzle-v1';
 const EPOCH = Date.UTC(2026, 11, 1); // puzzle #1 is 1 December 2026
 
@@ -206,9 +206,10 @@ function render() {
   const left = MAX_GUESSES - guesses.length;
   $('#status').textContent = done
     ? ''
-    : guesses.length >= CLUE_AFTER
-      ? `Clue unlocked: see the photo and description in the infobox. ${left} ${left === 1 ? 'guess' : 'guesses'} left.`
-      : `${left} guesses left. A clue unlocks after guess ${CLUE_AFTER}.`;
+    : `${left} ${left === 1 ? 'guess' : 'guesses'} left.` +
+      (day.hint ? '' : guesses.length >= HINT_AFTER
+        ? ' Stuck? You can reveal a hint in the infobox.'
+        : ` A hint unlocks after ${HINT_AFTER} guesses.`);
 
   // Guess rows, plus empty rows for the guesses still to come
   const rows = $('#guess-rows');
@@ -227,18 +228,18 @@ function render() {
     rows.append(tr);
   });
   for (let i = guesses.length; i < MAX_GUESSES && !done; i++) {
-    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i + 1 === CLUE_AFTER + 1 ? 'Clue unlocks before this guess' : '')));
+    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER && !day.hint ? 'Hint unlocks before this guess' : '')));
   }
-  justGuessed = false;
 
   renderInfobox(guesses);
   renderResult(guesses);
+  justGuessed = false;
 }
 
 // The mystery person's infobox fills in as facts are matched.
 function renderInfobox(guesses) {
   const showAll = day.done;
-  const clue = showAll || guesses.length >= CLUE_AFTER;
+  const clue = showAll || day.hint;
   const known = {};
   for (const g of guesses) {
     const cells = compare(g, answer, category);
@@ -259,18 +260,40 @@ function renderInfobox(guesses) {
   $('#ib-name').textContent = showAll ? answer.name : 'Mystery person';
   const img = $('#ib-image');
   const caption = $('#ib-caption');
+  // The photo and description fade in gently. They are only redrawn when
+  // they change, so they don't fade in again after every guess.
+  const alt = showAll ? answer.name : 'Photo of the mystery person';
+  const shown = img.querySelector('img');
   if (clue && answer.image) {
-    img.replaceChildren(el('img', { src: answer.image.src, alt: showAll ? answer.name : 'Photo of the mystery person', loading: 'lazy' }));
-  } else {
+    if (shown?.getAttribute('src') === answer.image.src) shown.alt = alt;
+    else img.replaceChildren(el('img', { class: 'fade-in', src: answer.image.src, alt, onload: (e) => e.target.classList.add('is-loaded') }));
+  } else if (!img.querySelector('.infobox__silhouette')) {
     img.replaceChildren(el('div', { class: 'infobox__silhouette', 'aria-hidden': 'true' }));
   }
   if (clue) {
-    caption.replaceChildren(
-      answer.description ? cap(hideDates(answer.description)) : 'No description available.',
-      answer.image ? el('span', {}, ' (', el('a', { href: answer.image.page, target: '_blank', rel: 'noopener' }, 'photo'), ')') : '',
-    );
+    if (!caption.dataset.clue) {
+      caption.dataset.clue = '1';
+      const text = el('span', { class: 'fade-in' },
+        answer.description ? cap(hideDates(answer.description)) : 'No description available.',
+        answer.image ? el('span', {}, ' (', el('a', { href: answer.image.page, target: '_blank', rel: 'noopener' }, 'photo'), ')') : '',
+      );
+      caption.replaceChildren(text);
+      requestAnimationFrame(() => requestAnimationFrame(() => text.classList.add('is-loaded')));
+    }
   } else {
-    caption.textContent = `A photo and description appear as a clue after guess ${CLUE_AFTER}.`;
+    delete caption.dataset.clue;
+    const wrong = guesses.filter((g) => g.id !== answer.id).length;
+    const ready = wrong >= HINT_AFTER;
+    const btn = el('button', {
+      class: `button button--quiet hint-button${ready && justGuessed && wrong === HINT_AFTER ? ' is-flashing' : ''}`,
+      type: 'button',
+      disabled: !ready,
+      onclick: revealHint,
+    }, ready ? '💡 Reveal hint' : `💡 Hint after ${HINT_AFTER} guesses`);
+    caption.replaceChildren(
+      el('span', { class: 'hint-note' }, 'The hint shows the person\'s photo and a short description.'),
+      btn,
+    );
   }
 
   $('#ib-rows').replaceChildren(
@@ -298,7 +321,7 @@ function renderResult(guesses) {
     ? `You got it in ${guesses.length}! +${day.points} points`
     : 'Out of guesses';
   const shareText = `Daily people puzzle #${puzzleNumber(key)} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : 'X'}/${MAX_GUESSES} · ${day.points} points\n${grid}`;
+    `${day.won ? guesses.length : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}`;
 
   const shareBtn = el('button', { class: 'button', type: 'button', onclick: async () => {
     try { await navigator.clipboard.writeText(shareText); shareBtn.textContent = 'Copied!'; }
@@ -321,6 +344,13 @@ function renderResult(guesses) {
 }
 
 let justGuessed = false;
+function revealHint() {
+  if (day.done || day.hint) return;
+  day.hint = true;
+  save();
+  render();
+}
+
 function makeGuess(person) {
   if (day.done || day.guesses.includes(person.id)) return;
   day.guesses.push(person.id);
