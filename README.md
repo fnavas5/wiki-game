@@ -19,6 +19,9 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
   hint is never shown automatically.
 - **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
   category's difficulty: easy ×1, medium ×2, hard ×3.
+- A **Leaderboard** tab shows **made-up placeholder players** for now, with
+  the player's own points slotted in. There are no accounts or shared scores
+  yet; rethink identity and score collection before making it real.
 - Progress, points and streaks are saved in the player's browser
   (`localStorage`). Nothing is sent to a server.
 

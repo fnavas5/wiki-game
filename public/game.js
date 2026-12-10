@@ -393,11 +393,58 @@ function setupTabs() {
         t.setAttribute('aria-selected', String(t === tab));
       }
       for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== tab.dataset.tab;
-      const titles = { help: 'How to play', stats: 'Your stats' };
+      const titles = { help: 'How to play', leaderboard: 'Leaderboard', stats: 'Your stats' };
       $('#title').textContent = titles[tab.dataset.tab] ?? (category && day?.category ? category.name : "Today's puzzle");
       if (tab.dataset.tab === 'stats') renderStats();
+      if (tab.dataset.tab === 'leaderboard') renderLeaderboard();
     });
   }
+}
+
+// ---- Leaderboard (PLACEHOLDER) -------------------------------------------------
+// PLACEHOLDER DATA: these players and numbers are made up. There are no
+// accounts and no shared scores yet (Francisco chose no log-in for now,
+// December 2026, to keep it separate from future ads). Before this becomes a
+// real leaderboard, rethink how players are identified and how scores are
+// collected. See the GitHub issue "Leaderboard uses placeholder numbers".
+const SAMPLE_LEADERBOARD = [
+  { name: 'QuizOwl', points: 212, wins: 21, best: 14 },
+  { name: 'HistoryBuff88', points: 187, wins: 19, best: 11 },
+  { name: 'MarieC', points: 164, wins: 18, best: 9 },
+  { name: 'trivia_tom', points: 141, wins: 16, best: 7 },
+  { name: 'Lena', points: 118, wins: 14, best: 8 },
+  { name: 'guessmaster', points: 97, wins: 12, best: 5 },
+  { name: 'pagewalker', points: 76, wins: 10, best: 4 },
+  { name: 'Sam_R', points: 54, wins: 8, best: 3 },
+  { name: 'nightowl', points: 31, wins: 5, best: 2 },
+  { name: 'newbie42', points: 12, wins: 2, best: 1 },
+];
+
+function myStats() {
+  const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
+  const wins = days.filter(([, d]) => d.won);
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0);
+  let best = 0, run = 0, prev = null;
+  for (const [k, d] of days) {
+    const n = puzzleNumber(k);
+    run = d.won ? (prev !== null && n === prev + 1 ? run + 1 : 1) : 0;
+    best = Math.max(best, run);
+    prev = d.won ? n : null;
+  }
+  return { points, wins: wins.length, best };
+}
+
+function renderLeaderboard() {
+  const me = { name: 'You', ...myStats(), isMe: true };
+  const rows = [...SAMPLE_LEADERBOARD, me].sort((a, b) => b.points - a.points || (a.isMe ? -1 : 1));
+  $('#leaderboard-table tbody').replaceChildren(...rows.map((r, i) =>
+    el('tr', { class: r.isMe ? 'is-me' : '' },
+      el('td', {}, String(i + 1)),
+      el('td', {}, r.isMe ? el('b', {}, 'You') : r.name),
+      el('td', {}, String(r.points)),
+      el('td', {}, String(r.wins)),
+      el('td', {}, String(r.best)),
+    )));
 }
 
 function renderStats() {

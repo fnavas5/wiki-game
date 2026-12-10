@@ -308,3 +308,9 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
   .infobox { float: none; width: auto; margin: 0 0 1rem; }
   .wordmark__tagline { display: none; }
 }
+
+/* Leaderboard (placeholder data for now) */
+.notice { background: #fef6e7; border: 1px solid #fc3; border-radius: var(--border-radius-base); padding: 0.5em 0.75em; margin: 0.5rem 0 1rem; }
+.leaderboard td { text-align: center; }
+.leaderboard td:nth-child(2) { text-align: left; }
+.leaderboard tr.is-me td { background: var(--match-bg); }
