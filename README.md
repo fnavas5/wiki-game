@@ -13,7 +13,9 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
   living or dead, and how many Wikipedia language editions have an article.
   Green is a match, yellow is close, and arrows say whether the answer is higher
   or lower.
-- After guess **5** a clue appears: the person's photo and short description.
+- After **3** wrong guesses a **Reveal hint** button unlocks (it flashes a few
+  times). Pressing it fades in the person's photo and short description. The
+  hint is never shown automatically.
 - **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
   category's difficulty: easy ×1, medium ×2, hard ×3.
 - Progress, points and streaks are saved in the player's browser
