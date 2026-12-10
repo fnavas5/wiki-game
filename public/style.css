@@ -325,3 +325,8 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .archive li { padding: 0.35rem 0; border-bottom: 1px solid var(--border-color-subtle); }
 .archive__status.is-won { color: var(--match-border); font-weight: 700; }
 .archive__status.is-lost { color: var(--color-destructive); }
+/* Challenge a friend */
+.notice--challenge { background: var(--background-color-progressive-subtle, #eaf3ff); border-color: var(--border-color-progressive, #36c); }
+.category-card.is-challenge { border-color: var(--color-progressive); box-shadow: 0 0 0 1px var(--color-progressive); }
+.category-card__badge { font-size: 0.8125rem; font-weight: 700; color: var(--color-progressive); }
+.challenge-result { font-size: 1.05rem; }
