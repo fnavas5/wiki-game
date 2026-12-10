@@ -320,3 +320,4 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .quit__button.is-armed { border-color: var(--color-destructive); color: var(--color-destructive); }
 .quit__prompt { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; background: #fef6e7; border: 1px solid #fc3; border-radius: var(--border-radius-base); padding: 0.4em 0.6em; animation: reveal 0.6s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .quit__prompt { animation: none; } }
+.result__share .button { margin: 0.15rem 0; }
