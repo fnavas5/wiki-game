@@ -17,6 +17,10 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 - After **3** wrong guesses a **Reveal hint** button unlocks (it flashes a few
   times). Pressing it fades in the person's photo and short description. The
   hint is never shown automatically.
+- **I quit:** pressed twice ("Are you sure?" first) it reveals the answer. After
+  90 seconds without a new guess the game asks "Is this one too hard?".
+  Quitting scores 0 points, ends the win streak, and opens the report form
+  pre-filled with "This was too hard" (report kind `too-hard`).
 - **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
   category's difficulty: easy ×1, medium ×2, hard ×3.
 - A **Leaderboard** tab shows **made-up placeholder players** for now, with
