@@ -1,0 +1,57 @@
+# Checks once a week how full the problem-reports storage is. When it is 80%
+# full or more, it opens a GitHub issue (GitHub emails you about new issues)
+# reminding you to download the reports as CSV.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   SITE_URL     your live site, e.g. https://wiki-game-xxxx.vercel.app
+#   REPORTS_KEY  the same password you set in Vercel
+# Until both are set, the check does nothing.
+#
+# This job only reads a number and opens an issue. It never changes code or data.
+name: Reports storage check
+
+on:
+  schedule:
+    - cron: "0 13 * * 1" # Mondays 13:00 UTC (8 AM Eastern in winter)
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check storage and open an issue if nearly full
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REPORTS_KEY: ${{ secrets.REPORTS_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$REPORTS_KEY" ]; then
+            echo "::notice::SITE_URL or REPORTS_KEY secret not set; skipping."
+            exit 0
+          fi
+          status=$(curl -fsS -G "${SITE_URL%/}/api/report" \
+            --data-urlencode "key=$REPORTS_KEY" --data-urlencode "format=status")
+          echo "Storage: $status"
+          warn=$(echo "$status" | jq -r .warn)
+          percent=$(echo "$status" | jq -r .percent)
+          count=$(echo "$status" | jq -r .count)
+          if [ "$warn" != "true" ]; then
+            echo "Below the warning level."
+            exit 0
+          fi
+          title="Reports storage is getting full"
+          open=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq "[.[] | select(.title == \"$title\")] | length")
+          if [ "$open" != "0" ]; then
+            echo "A warning issue is already open."
+            exit 0
+          fi
+          gh api "repos/$REPO/issues" -f title="$title" -f body="Problem-reports storage is **${percent}% full** (${count} reports).
+
+          Download them as CSV: open \`<your site>/api/report?key=<your password>&format=csv\`.
+
+          When storage reaches 100%, the oldest reports are deleted to make room. Close this issue once you've downloaded them; a new one opens if it is still 80% full next week." -f "labels[]=data"

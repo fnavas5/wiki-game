@@ -140,6 +140,17 @@ do this once, after the site is on Vercel:
    (or click **Download all as CSV** on that page). Keep the password private:
    anyone with it can read the reports.
 
+**Storage warning.** Reports are kept until there are 50,000 (about 25 MB of
+the free 256 MB). After that the oldest are deleted to make room. The reports
+page shows how full storage is and warns you at 80%. When you create the Upstash
+database, leave "evict entries when max data size is reached" **off**.
+
+To also get an email: add two repository secrets on GitHub (**Settings → Secrets
+and variables → Actions → New repository secret**): `SITE_URL` (your live site
+address) and `REPORTS_KEY` (the same password as in Vercel). Every Monday a
+GitHub job then checks storage and, at 80% or more, opens a GitHub issue,
+which GitHub emails you about.
+
 If the form says "Reports are not set up yet", step 1 or step 3 hasn't happened.
 If opening the reports address says "Not found", the password in the address
 doesn't match `REPORTS_KEY`, or the site wasn't redeployed after adding it.
