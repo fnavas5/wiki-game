@@ -1,5 +1,6 @@
 # Rebuilds public/data/people.json every week with fresh Wikipedia pageviews
-# and commits it to main, which makes Vercel redeploy the site.
+# and opens a pull request with the new data. Nothing reaches the live site
+# until you merge that pull request yourself.
 #
 # Runs Sundays at 07:00 UTC (2 AM Eastern in winter, 3 AM in summer).
 # You can also run it by hand: GitHub → Actions → "Weekly data refresh" → Run workflow.
@@ -14,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: weekly-data
@@ -40,16 +42,28 @@ jobs:
       - name: Build people data
         env:
           REQUIRE_PAGEVIEWS: "1"
-        run: node scripts/build-people.mjs
+        run: node scripts/build-people.mjs 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
 
-      - name: Commit if changed
+      - name: Open a pull request if the data changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet public/data/people.json; then
             echo "No changes."
             exit 0
           fi
+          day=$(date -u +%Y-%m-%d)
+          branch="data/weekly-refresh-$day"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
           git add public/data/people.json
-          git commit -m "Weekly data refresh ($(date -u +%Y-%m-%d))"
-          git push
+          git commit -m "Weekly data refresh ($day)"
+          git push --force origin "$branch"
+          summary=$(grep -E "kept [0-9]+ of" build.log | sed 's/^ */- /')
+          body=$(printf 'Automatic weekly refresh of people.json with pageviews for the last 365 days.\n\n%s\n\nReview the Vercel preview, then merge to publish. Close this PR to skip this week.' "$summary")
+          if ! gh pr create --base main --head "$branch" \
+               --title "Weekly data refresh ($day)" --body "$body" --label data; then
+            echo "::error::Could not open the pull request. In GitHub open Settings > Actions > General and tick 'Allow GitHub Actions to create and approve pull requests'. The data is saved on branch $branch."
+            exit 1
+          fi
