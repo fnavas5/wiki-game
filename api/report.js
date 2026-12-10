@@ -2,6 +2,7 @@
 //
 //   POST /api/report            saves one report (called by the game page)
 //   GET  /api/report?key=...    shows saved reports, newest first, as a page
+//   GET  /api/report?key=...&format=csv   downloads them all as a CSV file
 //
 // Reports are kept in an Upstash Redis database connected through the Vercel
 // Marketplace (see README, "Collecting problem reports"). Vercel adds the
@@ -84,9 +85,26 @@ export async function GET(request) {
   if (!key || url.searchParams.get('key') !== key) return new Response('Not found', { status: 404 });
   if (!REDIS_URL || !REDIS_TOKEN) return new Response('Database not connected', { status: 503 });
 
-  const [items] = await redis(['LRANGE', 'reports', 0, 499]);
+  // The page shows the newest 500; the CSV and JSON downloads include all.
+  const wantsFile = ['csv', 'json'].includes(url.searchParams.get('format'));
+  const [items] = await redis(['LRANGE', 'reports', 0, wantsFile ? -1 : 499]);
   const reports = items.map((s) => JSON.parse(s));
   if (url.searchParams.get('format') === 'json') return json(reports);
+  if (url.searchParams.get('format') === 'csv') {
+    const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = ['when_utc', 'type', 'message', 'puzzle', 'date', 'category', 'answer', 'guesses', 'finished', 'data_built_at'];
+    const lines = reports.map((r) =>
+      [r.at, r.kind, r.message, r.puzzle, r.date, r.category, r.answer, r.guesses.join(' '), r.finished, r.dataBuiltAt]
+        .map(cell)
+        .join(','),
+    );
+    return new Response('\ufeff' + [header.join(','), ...lines].join('\r\n'), {
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="reports-${new Date().toISOString().slice(0, 10)}.csv"`,
+      },
+    });
+  }
 
   const esc = (s) =>
     String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -103,7 +121,8 @@ export async function GET(request) {
     <style>body{font:14px/1.5 sans-serif;margin:2rem;color:#202122}table{border-collapse:collapse}
     td,th{border:1px solid #a2a9b1;padding:4px 8px;vertical-align:top;text-align:left}th{background:#eaecf0}</style>
     <h1>Player reports (${reports.length} newest)</h1>
-    <p><a href="?key=${encodeURIComponent(key)}&format=json">Download as JSON</a></p>
+    <p><a href="?key=${encodeURIComponent(key)}&format=csv">Download all as CSV</a> (opens in Excel or Google Sheets)
+    · <a href="?key=${encodeURIComponent(key)}&format=json">JSON</a></p>
     <table><tr><th>When (UTC)</th><th>Type</th><th>Message</th><th>Puzzle</th><th>Answer</th><th>Guesses</th></tr>${rows}</table>`;
   return new Response(page, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }

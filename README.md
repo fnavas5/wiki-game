@@ -61,7 +61,21 @@ Settings such as the 25% cut and the difficulty thresholds are at the top of
 `scripts/build-people.mjs`. To add or change a category, edit
 `scripts/categories.mjs` and run the script again.
 
-### Getting real pageviews (step by step, on a Mac)
+### Automatic weekly refresh
+
+`.github/workflows/weekly-data.yml` rebuilds the data every **Sunday at 07:00
+UTC** (2 AM Eastern in winter, 3 AM in summer) on GitHub's servers, using
+pageviews for the 365 days up to the day before. If the data changed, it commits
+`people.json` to `main`, and Vercel redeploys the site a minute later.
+
+- To run it now: on GitHub open **Actions → Weekly data refresh → Run workflow**.
+- If Wikipedia's pageviews service refuses GitHub's servers, the job stops
+  without changing anything and GitHub emails you. Running it again resumes where
+  it stopped. If it keeps failing, use the steps below on your own computer.
+- Players who already started a puzzle keep their answer even if the refresh
+  lands mid-game.
+
+### Getting real pageviews by hand (step by step, on a Mac)
 
 The data file in the repository was built on a cloud server that the Wikimedia
 Pageviews API turned away, so it ranks people by language-edition count. Your
@@ -121,8 +135,14 @@ do this once, after the site is on Vercel:
 4. To read reports, open
    `https://<your-site>.vercel.app/api/report?key=<your password>`.
    You'll see a table of the newest 500 reports with links to the Wikidata
-   items involved, and a link to download them all as JSON. Keep the password
-   private: anyone with it can read the reports.
+   items involved. To get all of them as a spreadsheet, open
+   `https://<your-site>.vercel.app/api/report?key=<your password>&format=csv`
+   (or click **Download all as CSV** on that page). Keep the password private:
+   anyone with it can read the reports.
+
+If the form says "Reports are not set up yet", step 1 or step 3 hasn't happened.
+If opening the reports address says "Not found", the password in the address
+doesn't match `REPORTS_KEY`, or the site wasn't redeployed after adding it.
 
 Until the database is connected, the form politely tells players that reports
 aren't set up yet. The form doesn't work with `npm start` (that only serves the
