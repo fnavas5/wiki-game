@@ -3,7 +3,7 @@
 // Progress and stats are stored in localStorage (no accounts, no server).
 // Which categories and answers belong to each day comes from daily.js.
 
-import { dailyPuzzle, puzzleNumber, pickAnswer } from './daily.js';
+import { dailyPuzzle, puzzleNumber, pickAnswer, EPOCH } from './daily.js';
 
 const MAX_GUESSES = 7;
 const IDLE_PROMPT_MS = 90 * 1000; // ask "too hard?" after this long without a guess
@@ -96,23 +96,49 @@ const COLUMNS = ['born', 'gender', 'country', 'occupation', 'status', 'languages
 
 // ---- App state --------------------------------------------------------------
 let data, peopleById, store, key, day, category, answer, pool;
+// Archive mode (?day=YYYY-MM-DD): replay a past day's puzzle. Archive games are
+// saved separately (store.archive) and never count toward points, streaks,
+// stats or the leaderboard.
+const TODAY = todayKey();
+let archive = false;
+const book = () => (archive ? (store.archive ??= {}) : store.days);
+const FIRST_DAY = new Date(EPOCH).toISOString().slice(0, 10);
+function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
 
 async function init() {
   const res = await fetch('data/people.json');
   data = await res.json();
   peopleById = new Map(data.people.map((p) => [p.id, p]));
   store = load();
-  key = todayKey();
-  day = store.days[key];
+  key = TODAY;
+  const asked = new URLSearchParams(location.search).get('day');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(asked ?? '') && asked >= FIRST_DAY && asked < TODAY) {
+    key = asked;
+    // A past day already finished as the daily puzzle is shown as it was played.
+    archive = !store.days[key]?.done;
+  }
+  day = book()[key];
 
   $('#built-at').textContent = new Date(data.builtAt).toLocaleDateString(undefined, { dateStyle: 'long' });
-  $('#subtitle').textContent = `Puzzle #${puzzleNumber(key)} · ${new Date().toLocaleDateString(undefined, { dateStyle: 'full' })}`;
+  $('#subtitle').textContent = `Puzzle #${puzzleNumber(key)} · ${dateOf(key).toLocaleDateString(undefined, { dateStyle: 'full' })}`;
+  if (key !== TODAY) {
+    $('#title').textContent = `Past puzzle #${puzzleNumber(key)}`;
+    $('#archive-note').hidden = false;
+    $('#archive-note').replaceChildren(
+      el('b', {}, 'Past puzzle. '),
+      archive ? 'Archive games are just for fun: they don\'t count toward your points, streak or stats. ' : 'You played this one on the day. ',
+      el('a', { href: './' }, 'Back to today\'s puzzle'),
+    );
+  }
 
   setupTabs();
   setupSearch();
   setupReports();
   if (day?.category) startCategory(day.category, false);
   else showChooser();
+  // ./?tab=archive opens a tab directly (used by "Play another past puzzle").
+  const wanted = new URLSearchParams(location.search).get('tab');
+  if (wanted) document.querySelector(`.tab[data-tab="${CSS.escape(wanted)}"]`)?.click();
 }
 
 function showChooser() {
@@ -134,21 +160,21 @@ function showChooser() {
 
 function startCategory(categoryId, isNew) {
   category = data.categories.find((c) => c.id === categoryId);
-  if (!category) { delete store.days[key]; save(); return showChooser(); }
+  if (!category) { delete book()[key]; save(); return showChooser(); }
   // The answer comes from the fixed daily schedule in people.json. Once a
   // player starts, their answer is also saved, so it never changes for them.
   const scheduled = dailyPuzzle(data, key).find((x) => x.category.id === categoryId)?.answer;
   answer = peopleById.get(day?.answer) ?? peopleById.get(scheduled) ?? peopleById.get(pickAnswer(category, key));
   pool = category.people.map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
-    day = store.days[key] = { category: categoryId, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
+    day = book()[key] = { category: categoryId, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
     save();
   }
   $('#choose').hidden = true;
   $('#play').hidden = false;
   $('#title').textContent = category.name;
   $('#play-lead').replaceChildren(
-    'Today\'s mystery person is one of the ',
+    key === TODAY ? 'Today\'s mystery person is one of the ' : 'This day\'s mystery person is one of the ',
     el('b', {}, category.name.toLowerCase()),
     '. ',
     el('span', { class: `tier tier--${category.tier}` }, `${cap(category.tier)} · ×${category.multiplier}`),
@@ -285,10 +311,10 @@ function renderResult(guesses) {
     return icons.join('') + (g.id === answer.id ? ' ✅' : '');
   }).join('\n');
   const headline = day.won
-    ? `You got it in ${guesses.length}! +${day.points} points`
+    ? `You got it in ${guesses.length}!${archive ? '' : ` +${day.points} points`}`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
-  const shareText = `Daily people puzzle #${puzzleNumber(key)} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}`;
+  const shareText = `Daily people puzzle #${puzzleNumber(key)}${archive ? ' (archive)' : ''} · ${category.name} (×${category.multiplier})\n` +
+    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES}${archive ? '' : ` · ${day.points} points`}${day.hint ? ' · 💡 hint used' : ''}\n${grid}`;
 
   const shareBtn = el('button', { class: 'button', type: 'button', onclick: async () => {
     try { await navigator.clipboard.writeText(shareText); shareBtn.textContent = 'Copied!'; }
@@ -300,7 +326,7 @@ function renderResult(guesses) {
     el('p', {}, 'The answer was ', el('a', { href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, el('b', {}, answer.name)),
       answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
     el('pre', {}, grid),
-    el('p', {}, shareBtn, ' ', el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    el('p', {}, shareBtn, ' ', key === TODAY ? el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.') : el('a', { href: './?tab=archive' }, 'Play another past puzzle')),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -398,12 +424,36 @@ function setupTabs() {
         t.setAttribute('aria-selected', String(t === tab));
       }
       for (const p of document.querySelectorAll('[data-panel]')) p.hidden = p.dataset.panel !== tab.dataset.tab;
-      const titles = { help: 'How to play', leaderboard: 'Leaderboard', stats: 'Your stats' };
-      $('#title').textContent = titles[tab.dataset.tab] ?? (category && day?.category ? category.name : "Today's puzzle");
+      const titles = { help: 'How to play', leaderboard: 'Leaderboard', stats: 'Your stats', archive: 'Past puzzles' };
+      $('#title').textContent = titles[tab.dataset.tab] ?? (category && day?.category ? category.name : key === TODAY ? "Today's puzzle" : `Past puzzle #${puzzleNumber(key)}`);
       if (tab.dataset.tab === 'stats') renderStats();
       if (tab.dataset.tab === 'leaderboard') renderLeaderboard();
+      if (tab.dataset.tab === 'archive') renderArchive();
     });
   }
+}
+
+// ---- Past puzzles (archive) -------------------------------------------------------
+function renderArchive() {
+  const list = $('#archive-list');
+  list.replaceChildren();
+  const d = dateOf(TODAY);
+  for (d.setDate(d.getDate() - 1); ; d.setDate(d.getDate() - 1)) {
+    const k = todayKey(d);
+    if (k < FIRST_DAY) break;
+    const played = store.days[k]?.done ? store.days[k] : store.archive?.[k];
+    const status = !played?.category ? 'Not played'
+      : !played.done ? 'In progress'
+      : played.won ? `Won in ${played.guesses.length}`
+      : played.gaveUp ? 'Gave up' : 'Lost';
+    list.append(el('li', {},
+      el('a', { href: `./?day=${k}` }, `Puzzle #${puzzleNumber(k)}`),
+      ` · ${d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })} · `,
+      el('span', { class: `archive__status${played?.done ? (played.won ? ' is-won' : ' is-lost') : ''}` }, status),
+      store.days[k]?.done ? el('span', { class: 'category-card__meta' }, ' (played on the day)') : '',
+    ));
+  }
+  if (!list.children.length) list.append(el('li', {}, 'No past puzzles yet. Come back tomorrow.'));
 }
 
 // ---- Leaderboard (PLACEHOLDER) -------------------------------------------------
@@ -465,7 +515,7 @@ function renderStats() {
     prev = d.won ? n : null;
   }
   const lastWin = wins.at(-1);
-  const today = puzzleNumber(key);
+  const today = puzzleNumber(TODAY);
   if (lastWin && today - puzzleNumber(lastWin[0]) <= 1) streak = run;
   const rows = [
     ['Puzzles played', days.length],
