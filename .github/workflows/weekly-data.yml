@@ -1,0 +1,55 @@
+# Rebuilds public/data/people.json every week with fresh Wikipedia pageviews
+# and commits it to main, which makes Vercel redeploy the site.
+#
+# Runs Sundays at 07:00 UTC (2 AM Eastern in winter, 3 AM in summer).
+# You can also run it by hand: GitHub → Actions → "Weekly data refresh" → Run workflow.
+# If pageviews can't be fetched, the job fails and nothing changes; GitHub
+# emails you about the failure.
+name: Weekly data refresh
+
+on:
+  schedule:
+    - cron: "0 7 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Keep pageviews fetched so far, so a rerun after a failure resumes.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/pageviews.json
+          key: pageviews-${{ github.run_id }}
+          restore-keys: pageviews-
+
+      - name: Build people data
+        env:
+          REQUIRE_PAGEVIEWS: "1"
+        run: node scripts/build-people.mjs
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet public/data/people.json; then
+            echo "No changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/people.json
+          git commit -m "Weekly data refresh ($(date -u +%Y-%m-%d))"
+          git push

@@ -171,10 +171,12 @@ function showChooser() {
 function startCategory(categoryId, isNew) {
   category = data.categories.find((c) => c.id === categoryId);
   if (!category) { delete store.days[key]; save(); return showChooser(); }
-  answer = peopleById.get(dailyAnswer(category, key));
+  // Once a player starts, keep their answer even if the weekly data refresh
+  // lands mid-game and would pick someone else.
+  answer = peopleById.get(day?.answer) ?? peopleById.get(dailyAnswer(category, key));
   pool = category.people.map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
-    day = store.days[key] = { category: categoryId, guesses: [], done: false, won: false, points: 0 };
+    day = store.days[key] = { category: categoryId, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
     save();
   }
   $('#choose').hidden = true;

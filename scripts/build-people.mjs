@@ -37,7 +37,8 @@ const SPARQL = "https://query.wikidata.org/sparql";
 const OUT = new URL("../public/data/people.json", import.meta.url);
 const CACHE = new URL("../.cache/wikidata-people.json", import.meta.url);
 const VIEWS_CACHE = new URL("../.cache/pageviews.json", import.meta.url);
-const monthKey = () => new Date().toISOString().slice(0, 7);
+// Saved pageviews are only reused for the same 365-day window.
+const viewsWindowKey = () => viewsEnd.toISOString().slice(0, 10);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
@@ -175,19 +176,20 @@ function year(dateStrings) {
   return Math.min(...years); // if sources disagree, take the earliest
 }
 
-// Step 3: pageviews over the last 12 full months.
+// Step 3: pageviews over the 365 days up to yesterday (so a weekly run
+// really does pick up the latest week).
 // Returns average views per day, or null if this one article kept failing.
+const DAY = 86400000;
+const viewsEnd = new Date(Math.floor(Date.now() / DAY) * DAY - DAY); // yesterday, UTC
+const viewsStart = new Date(viewsEnd - 364 * DAY);
 async function pageviews(title) {
-  const now = new Date();
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));
-  const start = new Date(
-    Date.UTC(end.getUTCFullYear() - 1, end.getUTCMonth() + 1, 1),
-  );
+  const start = viewsStart;
+  const end = viewsEnd;
   const fmt = (d) => d.toISOString().slice(0, 10).replaceAll("-", "");
   const article = encodeURIComponent(title.replaceAll(" ", "_"));
   const url =
     "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/" +
-    `${article}/monthly/${fmt(start)}00/${fmt(end)}00`;
+    `${article}/daily/${fmt(start)}00/${fmt(end)}00`;
   // Retry busy (429) and server (5xx) errors and dropped connections, waiting
   // longer each time: 2, 4, 8, 16, 32 seconds.
   for (let attempt = 1; attempt <= 6; attempt++) {
@@ -200,7 +202,7 @@ async function pageviews(title) {
     if (res?.ok) {
       const json = await res.json();
       const total = json.items.reduce((sum, m) => sum + m.views, 0);
-      const days = (end - start) / 86400000 + 1;
+      const days = (end - start) / DAY + 1;
       return Math.round(total / days);
     }
     if (res?.status === 404) return 0; // no views recorded
@@ -324,9 +326,9 @@ async function main() {
     let cache = {};
     try {
       cache = JSON.parse(await readFile(VIEWS_CACHE, "utf8"));
-      if (cache.month !== monthKey()) cache = {};
+      if (cache.window !== viewsWindowKey()) cache = {};
     } catch {}
-    cache.month = monthKey();
+    cache.window = viewsWindowKey();
     cache.views ??= {};
     const todo = [...people.values()].filter((p) => !(p.wiki in cache.views));
     console.log(
@@ -375,6 +377,14 @@ async function main() {
         if (!(p.wiki in cache.views)) people.delete(p.id);
       console.log(`  Left out ${missing} people whose pageviews failed.`);
     }
+  }
+  // The weekly GitHub job sets REQUIRE_PAGEVIEWS so a failed pageviews run
+  // stops here instead of replacing good data with the fallback ranking.
+  if (measure === "sitelinks" && process.env.REQUIRE_PAGEVIEWS) {
+    console.error(
+      "Pageviews were required but could not be fetched. Nothing written.",
+    );
+    process.exit(1);
   }
   if (measure === "sitelinks") for (const p of people.values()) delete p.views;
   const score = (p) => (measure === "pageviews" ? p.views : p.sitelinks);
