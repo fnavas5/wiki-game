@@ -113,9 +113,11 @@ function compare(guess, answer, category) {
   cells.country = {
     text: guess.country,
     state: guess.country === answer.country ? 'match' : shared || continent ? 'close' : 'miss',
-    why: shared
-      ? `Shared citizenship: both are citizens of ${shared}, but the mystery person's main citizenship is elsewhere.`
-      : `Same continent: the mystery person's main citizenship is also in ${continent}, but it isn't ${guess.country}.`,
+    // Yellow here has two possible reasons; say which one applies (or both).
+    why: [
+      continent ? `Same continent: the mystery person's main citizenship is also in ${continent}, but it isn't ${guess.country}.` : '',
+      shared ? `${continent ? 'Also, a' : 'A'} shared citizenship: both are citizens of ${shared}, but that isn't the mystery person's main one.` : '',
+    ].filter(Boolean).join(' '),
     more: guess.countries.length > 1
       ? `${guess.name}'s main citizenship is ${guess.country}. Also: ${guess.countries.filter((c) => c !== guess.country).join(', ')}.`
       : '',
