@@ -304,7 +304,9 @@ function renderResult(guesses) {
   box.replaceChildren(
     el('h2', {}, headline),
     el('p', {}, 'The answer was ', el('a', { href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, el('b', {}, answer.name)),
-      answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
+      answer.description ? `, ${answer.description}.` : '.'),
+    // The payoff: go read about the person on Wikipedia.
+    el('p', { class: 'result__read' }, el('a', { class: 'button read-button', href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, `📖 Read the article about ${answer.name}`)),
     funFact(),
     el('pre', {}, grid),
     el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
