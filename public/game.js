@@ -50,6 +50,10 @@ function arrow(guess, answer) { return answer > guess ? ' ↑' : answer < guess 
 // Years: → the answer's is later (more recent), ← earlier.
 function timeArrow(guess, answer) { return answer > guess ? ' →' : answer < guess ? ' ←' : ''; }
 
+// The continents of a person's main citizenship. Falls back to the continents
+// of all their citizenships if the data has no entry for that country.
+function mainContinents(p) { return data.countryContinents?.[p.country] ?? p.continents; }
+
 // "5 years away" plus which way, for the words shown when a yellow tile is tapped.
 function yearsAway(guessYear, answerYear, verb) {
   const n = Math.abs(answerYear - guessYear);
@@ -71,12 +75,14 @@ function compare(guess, answer, category) {
   cells.gender = { text: guess.gender, state: guess.gender === answer.gender ? 'match' : 'miss' };
   // Citizenship
   const sharedCountry = guess.countries.some((c) => answer.countries.includes(c));
-  const sharedContinent = guess.continents.some((c) => answer.continents.includes(c));
-  const continent = guess.continents.find((c) => answer.continents.includes(c));
+  // Same continent means the two MAIN citizenships are on the same continent
+  // (not a second citizenship: Messi's Spanish one doesn't put him in Europe).
+  const continent = mainContinents(guess).find((c) => mainContinents(answer).includes(c));
+  const sharedContinent = Boolean(continent);
   cells.country = {
     text: sharedCountry ? guess.countries.find((c) => answer.countries.includes(c)) : guess.country,
     state: sharedCountry ? 'match' : sharedContinent ? 'close' : 'miss',
-    why: `Same continent: the mystery person is from ${continent}, but not from ${guess.country}.`,
+    why: `Same continent: the mystery person's main citizenship is also in ${continent}, but it isn't ${guess.country}.`,
   };
   // Occupation
   const occ = mainOccupation(guess, category);
