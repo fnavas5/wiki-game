@@ -14,13 +14,26 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
   Green is a match, yellow is close (birth or death year within 5 years), and
   arrows point toward the answer: ← earlier / → later for years, ↑ more / ↓
   fewer for languages.
-- After **3** wrong guesses a **Reveal hint** button unlocks (it flashes a few
-  times). Pressing it fades in the person's photo and short description. The
-  hint is never shown automatically.
+- **Hints**, only when the player asks. After **3** wrong guesses **Reveal
+  hint 1** unlocks (it flashes a few times) and shows the first line of the
+  person's Wikipedia article with the name, dates and bracketed parts blacked
+  out. It is fetched from Wikipedia's page-summary API when revealed (with an
+  `Api-User-Agent` header) and saved; if that fails, the short description is
+  shown instead. After **5** wrong guesses **Reveal hint 2**, the last one,
+  shows a blurred photo. The photo stays blurred until the game ends.
 - **I quit:** pressed twice ("Are you sure?" first) it reveals the answer. After
   90 seconds without a new guess the game asks "Is this one too hard?".
   Quitting scores 0 points, ends the win streak, and opens the report form
   pre-filled with "This was too hard" (report kind `too-hard`).
+- **Bonus round** (`?bonus=1`): an optional extra puzzle every day, linked
+  under the categories and from the result. 10 guesses, points `11 − guesses`
+  times the multiplier. Weekdays have a theme (Musicians Monday, Sports
+  Tuesday, Writers' Wednesday, Thinkers' Thursday, Film Friday) using that
+  category's people and multiplier. Saturday and Sunday have the **Weekend
+  challenge**: the least-viewed quarter of all people, ×4. Bonus points add to
+  the total, but bonus games aren't daily wins and don't touch the streak. The
+  answer comes from the formula in `daily.js` (not the locked schedule yet) and
+  is never one of that day's three regular answers.
 - **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
   category's difficulty: easy ×1, medium ×2, hard ×3.
 - A **Leaderboard** tab shows **made-up placeholder players** for now, with
@@ -41,10 +54,10 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
-During a game the live site never calls Wikipedia or Wikidata. Photos are
-loaded from Wikimedia Commons, and once a game ends the "Did you know?" fact is
-fetched from Wikipedia's public page-summary API (with an `Api-User-Agent`
-header naming the game). The one server-side piece is `api/report.js`, for problem
+During a game the live site only calls Wikipedia if the player reveals hint 1
+(the article's first line). Photos are loaded from Wikimedia Commons, and once a
+game ends the "Did you know?" fact is fetched from Wikipedia's public
+page-summary API (with an `Api-User-Agent` header naming the game). The one server-side piece is `api/report.js`, for problem
 reports.
 
 ## Refreshing the data
