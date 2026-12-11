@@ -330,3 +330,4 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .dist__bar.is-lost { background: #d0b0b0; }
 .dist__bar.is-lost.is-today { background: var(--color-destructive); }
 .dist__count { font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.result__share .button { margin: 0.15rem 0; }

@@ -288,19 +288,25 @@ function renderResult(guesses) {
     ? `You got it in ${guesses.length}! +${day.points} points`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
   const shareText = `Daily people puzzle #${puzzleNumber(key)} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}`;
+    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}\n${location.origin}`;
 
+  // Share: the phone's share sheet where there is one, otherwise copy.
+  // The grid has colours only, never names, so it doesn't spoil the answer.
+  const copyBtn = el('button', { class: 'button button--quiet', type: 'button', onclick: () => copyResult(shareText, copyBtn) }, '📋 Copy');
   const shareBtn = el('button', { class: 'button', type: 'button', onclick: async () => {
-    try { await navigator.clipboard.writeText(shareText); shareBtn.textContent = 'Copied!'; }
-    catch { shareBtn.textContent = 'Could not copy'; }
-  } }, 'Copy result');
+    if (navigator.share) {
+      try { await navigator.share({ text: shareText }); return; }
+      catch (err) { if (err.name === 'AbortError') return; }
+    }
+    copyResult(shareText, shareBtn);
+  } }, '📤 Share result');
 
   box.replaceChildren(
     el('h2', {}, headline),
     el('p', {}, 'The answer was ', el('a', { href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, el('b', {}, answer.name)),
       answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
     el('pre', {}, grid),
-    el('p', {}, shareBtn, ' ', el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -308,6 +314,13 @@ function renderResult(guesses) {
       el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: () => openReport() }, 'Report a problem')),
     ),
   );
+}
+
+async function copyResult(text, btn) {
+  const label = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = '✓ Copied! Paste it anywhere'; }
+  catch { btn.textContent = 'Could not copy'; }
+  setTimeout(() => { btn.textContent = label; }, 2500);
 }
 
 let justGuessed = false;
