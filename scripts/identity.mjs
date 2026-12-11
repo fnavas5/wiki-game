@@ -12,6 +12,8 @@
 //   3. the country they were born in;
 //   4. a sovereign state rather than a historical or partial one;
 //   5. otherwise the first one Wikidata gave.
+// "Statelessness" (listed like a country for Einstein, Karl Marx and a few
+// others) always comes last.
 //
 // Gender: most people have one value. A few have more than one (Elliot Page:
 // trans man and non-binary). The main one is a man/woman value when there is
@@ -40,6 +42,8 @@ export function orderGenders(labels) {
   return main == null ? [] : [main, ...list.filter((g) => g !== main)];
 }
 
+const STATELESS = "Q223050"; // statelessness
+
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // countries: [{ id, name, sovereign }]; facts: { description, sport, born }
@@ -61,6 +65,9 @@ export function orderCountries(countries, facts, demonyms) {
   const scored = countries.map((c, i) => ({
     c,
     i,
+    // "Statelessness" is listed like a country on Wikidata (Einstein, Karl
+    // Marx). It is never the main one unless it is the only value.
+    stateless: c.id === STATELESS ? 1 : 0,
     pos: position(c),
     sport: c.id === facts.sport ? 0 : 1,
     born: c.id === facts.born ? 0 : 1,
@@ -68,6 +75,7 @@ export function orderCountries(countries, facts, demonyms) {
   }));
   scored.sort(
     (a, b) =>
+      a.stateless - b.stateless ||
       a.pos - b.pos ||
       a.sport - b.sport ||
       a.born - b.born ||

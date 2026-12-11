@@ -69,6 +69,18 @@ function moreGenders(p) {
   return parts.join(' ');
 }
 
+// Wikidata lists "statelessness" like a country (Einstein was stateless for
+// a few years). It's shown as a note, never as a shared citizenship.
+const STATELESS = 'statelessness';
+// What a tap and hold on the citizenship tile shows ('' when there's nothing more).
+function moreCountries(p) {
+  const others = p.countries.filter((c) => c !== p.country && c !== STATELESS);
+  const parts = [];
+  if (others.length) parts.push(`${p.name}'s main citizenship is ${p.country}. Also: ${others.join(', ')}.`);
+  if (p.country !== STATELESS && p.countries.includes(STATELESS)) parts.push('Was stateless at one point.');
+  return parts.join(' ');
+}
+
 // The continents of a person's main citizenship. Falls back to the continents
 // of all their citizenships if the data has no entry for that country.
 function mainContinents(p) { return data.countryContinents?.[p.country] ?? p.continents; }
@@ -106,21 +118,20 @@ function compare(guess, answer, category) {
   // Citizenship: only the main citizenship (the one a person is best known
   // by, such as Brazil for Ronaldinho, who also holds Spanish citizenship)
   // decides a match. Sharing any other citizenship, or a continent, is close.
-  const shared = guess.countries.find((c) => answer.countries.includes(c));
+  // Having been stateless at some point isn't a shared citizenship.
+  const shared = guess.countries.find((c) => c !== STATELESS && answer.countries.includes(c));
   // Same continent compares the two MAIN citizenships (Messi's Spanish one
   // doesn't put him in Europe).
   const continent = mainContinents(guess).find((c) => mainContinents(answer).includes(c));
   cells.country = {
-    text: guess.country,
+    text: guess.country === STATELESS ? 'Stateless' : guess.country,
     state: guess.country === answer.country ? 'match' : shared || continent ? 'close' : 'miss',
     // Yellow here has two possible reasons; say which one applies (or both).
     why: [
       continent ? `Same continent: the mystery person's main citizenship is also in ${continent}, but it isn't ${guess.country}.` : '',
       shared ? `${continent ? 'Also, a' : 'A'} shared citizenship: both are citizens of ${shared}, but that isn't the mystery person's main one.` : '',
     ].filter(Boolean).join(' '),
-    more: guess.countries.length > 1
-      ? `${guess.name}'s main citizenship is ${guess.country}. Also: ${guess.countries.filter((c) => c !== guess.country).join(', ')}.`
-      : '',
+    more: moreCountries(guess),
     extra: guess.countries.length - 1,
   };
   // Occupation
