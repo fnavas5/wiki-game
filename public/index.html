@@ -44,12 +44,17 @@
                aria-controls="suggestions" aria-autocomplete="list">
         <ul id="suggestions" class="search__menu" role="listbox" hidden></ul>
       </div>
+      <!-- Phones only: the page tabs move into this menu -->
+      <button class="menu-button" id="menu-button" type="button" aria-label="Menu"
+              aria-expanded="false" aria-controls="page-menu">
+        <span aria-hidden="true">☰</span>
+      </button>
     </div>
   </header>
 
   <div class="page">
     <main class="article" id="content">
-      <nav class="tabs" aria-label="Page sections">
+      <nav class="tabs" id="page-menu" aria-label="Page sections">
         <div class="tabs__left" role="tablist">
           <button class="tab is-selected" role="tab" aria-selected="true" data-tab="game">Game</button>
           <button class="tab" role="tab" aria-selected="false" data-tab="help">How to play</button>
@@ -112,6 +117,8 @@
               </tbody>
             </table>
           </div>
+          <!-- Phones: the same guesses as cards (the table is hidden there) -->
+          <div class="guess-cards" id="guess-cards"></div>
           <p class="legend">
             <span class="swatch swatch--match"></span> Exact match
             <span class="swatch swatch--close"></span> Close
