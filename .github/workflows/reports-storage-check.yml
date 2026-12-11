@@ -4,7 +4,8 @@
 #
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
 #   SITE_URL     your live site, e.g. https://wiki-game-xxxx.vercel.app
-#   REPORTS_KEY  the same password you set in Vercel
+#   REPORTS_KEY  the same password you set in Vercel (sent in a header, never
+#                in the address, so it can't end up in logs)
 # Until both are set, the check does nothing.
 #
 # This job only reads a number and opens an issue. It never changes code or data.
@@ -34,8 +35,7 @@ jobs:
             echo "::notice::SITE_URL or REPORTS_KEY secret not set; skipping."
             exit 0
           fi
-          status=$(curl -fsS -G "${SITE_URL%/}/api/report" \
-            --data-urlencode "key=$REPORTS_KEY" --data-urlencode "format=status")
+          status=$(curl -fsS -H "Authorization: Bearer $REPORTS_KEY" "${SITE_URL%/}/api/report?format=status")
           echo "Storage: $status"
           warn=$(echo "$status" | jq -r .warn)
           percent=$(echo "$status" | jq -r .percent)
@@ -52,6 +52,6 @@ jobs:
           fi
           gh api "repos/$REPO/issues" -f title="$title" -f body="Problem-reports storage is **${percent}% full** (${count} reports).
 
-          Download them as CSV: open \`<your site>/api/report?key=<your password>&format=csv\`.
+          Download them as CSV: open \`<your site>/api/report\`, sign in, and click **Download all as CSV**.
 
           When storage reaches 100%, the oldest reports are deleted to make room. Close this issue once you've downloaded them; a new one opens if it is still 80% full next week." -f "labels[]=data"
