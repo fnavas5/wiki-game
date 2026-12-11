@@ -14,9 +14,13 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
   Green is a match, yellow is close (birth or death year within 5 years), and
   arrows point toward the answer: ← earlier / → later for years, ↑ more / ↓
   fewer for languages.
-- After **3** wrong guesses a **Reveal hint** button unlocks (it flashes a few
-  times). Pressing it fades in the person's photo and short description. The
-  hint is never shown automatically.
+- **Hints**, only when the player asks. After **3** wrong guesses **Reveal
+  hint 1** unlocks (it flashes a few times) and shows the first line of the
+  person's Wikipedia article with the name, dates and bracketed parts blacked
+  out. It is fetched from Wikipedia's page-summary API when revealed (with an
+  `Api-User-Agent` header) and saved; if that fails, the short description is
+  shown instead. After **5** wrong guesses **Reveal hint 2**, the last one,
+  shows a blurred photo. The photo stays blurred until the game ends.
 - **I quit:** pressed twice ("Are you sure?" first) it reveals the answer. After
   90 seconds without a new guess the game asks "Is this one too hard?".
   Quitting scores 0 points, ends the win streak, and opens the report form
@@ -50,8 +54,10 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
-The live site never calls Wikipedia or Wikidata. Only photos are loaded from
-Wikimedia Commons. The one server-side piece is `api/report.js`, for problem
+During a game the live site only calls Wikipedia if the player reveals hint 1
+(the article's first line). Photos are loaded from Wikimedia Commons, and once a
+game ends the "Did you know?" fact is fetched from Wikipedia's public
+page-summary API (with an `Api-User-Agent` header naming the game). The one server-side piece is `api/report.js`, for problem
 reports.
 
 ## Refreshing the data
