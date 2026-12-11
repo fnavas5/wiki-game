@@ -157,17 +157,24 @@ do this once, after the site is on Vercel:
    (or **Browse Marketplace**). Choose **Upstash → Redis**, pick the free plan
    and a region near you, and connect it to the **wiki-game** project. Vercel
    adds the database's address and token to the project for you.
-2. Choose a long password for reading reports. In **Settings → Environment
-   Variables**, add `REPORTS_KEY` with that password as the value.
+2. Choose a long password for reading reports, at least 20 characters (a
+   password manager's "generate" button is ideal). In **Settings → Environment
+   Variables**, add `REPORTS_KEY` with that password as the value. Shorter
+   passwords switch reading off.
 3. Open **Deployments**, click the **⋯** menu on the newest one, and choose
    **Redeploy** so the new settings take effect.
-4. To read reports, open
-   `https://<your-site>.vercel.app/api/report?key=<your password>`.
-   You'll see a table of the newest 500 reports with links to the Wikidata
-   items involved. To get all of them as a spreadsheet, open
-   `https://<your-site>.vercel.app/api/report?key=<your password>&format=csv`
-   (or click **Download all as CSV** on that page). Keep the password private:
-   anyone with it can read the reports.
+4. To read reports, open `https://<your-site>.vercel.app/api/report` and type
+   the password. That browser stays signed in for 30 days (a cookie only the
+   reports page can see). You'll see a table of the newest 500 reports with
+   links to the Wikidata items involved, and **Download all as CSV** for a
+   spreadsheet of all of them. The password never goes in the web address,
+   and after 10 wrong tries in an hour a connection has to wait. Keep it
+   private: anyone with it can read the reports. Changing it signs everyone out.
+
+What a report stores: the type, the message the player typed, the puzzle,
+category, the day's answer and their guesses (Wikidata IDs), and when. No
+names, emails, IP addresses or browser details. At most 1,000 reports a day are
+accepted in total, so a flood of spam can't push out real ones.
 
 **Storage warning.** Reports are kept until there are 50,000 (about 25 MB of
 the free 256 MB). After that the oldest are deleted to make room. The reports
@@ -181,8 +188,8 @@ GitHub job then checks storage and, at 80% or more, opens a GitHub issue,
 which GitHub emails you about.
 
 If the form says "Reports are not set up yet", step 1 or step 3 hasn't happened.
-If opening the reports address says "Not found", the password in the address
-doesn't match `REPORTS_KEY`, or the site wasn't redeployed after adding it.
+If the reports page says reading is switched off, `REPORTS_KEY` is missing or
+shorter than 20 characters, or the site wasn't redeployed after changing it.
 
 Until the database is connected, the form politely tells players that reports
 aren't set up yet. The form doesn't work with `npm start` (that only serves the
