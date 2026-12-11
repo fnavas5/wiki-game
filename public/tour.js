@@ -44,7 +44,7 @@ const STEPS = [
   },
   {
     title: 'Stuck?',
-    body: `<p class="tour-where"><b>Hints</b> are in the Mystery person box, under the photo. The first unlocks after 3 guesses, the second after 5.</p>
+    body: `<p class="tour-where"><b>Hints</b> are in the Mystery person box, under the photo. The first unlocks after 3 guesses, the second after 5. Each one costs a point if you win.</p>
            <div class="tour-mock tour-mock--infobox" aria-hidden="true">
              <span class="tour-mock__title">Mystery person</span>
              <span class="tour-mock__photo"></span>
