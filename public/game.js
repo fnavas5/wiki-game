@@ -6,6 +6,7 @@
 import { dailyPuzzle, puzzleNumber, pickAnswer } from './daily.js';
 
 const MAX_GUESSES = 7;
+const BONUS_GUESSES = 10; // the bonus round allows more guesses, so it's worth more points
 const IDLE_PROMPT_MS = 90 * 1000; // ask "too hard?" after this long without a guess
 const HINT_AFTER = 3; // the "Reveal hint" button unlocks after this many wrong guesses
 const STORAGE_KEY = 'people-puzzle-v1';
@@ -97,13 +98,61 @@ const COLUMNS = ['born', 'gender', 'country', 'occupation', 'status', 'languages
 // ---- App state --------------------------------------------------------------
 let data, peopleById, store, key, day, category, answer, pool;
 
+// ---- Bonus round (?bonus=1) ------------------------------------------------------
+// An optional extra puzzle every day, on top of the daily category pick:
+// weekdays have a theme ("Musicians Monday"), weekends a "Weekend challenge"
+// with the least-looked-up people from every category, worth ×4.
+// 10 guesses, so a win is worth up to 10 × the multiplier. Bonus points add to
+// your total, but bonus games don't count as daily wins or toward streaks.
+// Saved separately in store.bonus.
+let bonus = false;
+let maxGuesses = MAX_GUESSES;
+const book = () => (bonus ? (store.bonus ??= {}) : store.days);
+const THEMES = {
+  1: { cat: 'music', name: 'Musicians Monday' },
+  2: { cat: 'sport', name: 'Sports Tuesday' },
+  3: { cat: 'arts', name: 'Writers\' Wednesday' },
+  4: { cat: 'science', name: 'Thinkers\' Thursday' },
+  5: { cat: 'screen', name: 'Film Friday' },
+};
+function localDate(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
+function bonusCategory(k) {
+  const theme = THEMES[localDate(k).getDay()];
+  const base = theme && data.categories.find((c) => c.id === theme.cat);
+  if (base) return { ...base, id: `bonus-${base.id}`, name: theme.name, themeOf: base.name, bonus: true };
+  // Weekend challenge: the least-viewed quarter of everyone in the game.
+  const ids = new Set(data.categories.flatMap((c) => c.people));
+  const people = data.people.filter((p) => ids.has(p.id)).sort((a, b) => (a.views ?? 0) - (b.views ?? 0));
+  return {
+    id: 'bonus-weekend', name: 'Weekend challenge', themeOf: 'least-known people in the game',
+    tier: 'hard', multiplier: 4, bonus: true, weekend: true,
+    people: people.slice(0, Math.max(50, Math.floor(people.length / 4))).map((p) => p.id),
+    mainOccupations: [...new Set(data.categories.flatMap((c) => c.mainOccupations))],
+  };
+}
+function bonusAnswer(cat, k) {
+  // Never the same person as one of the day's three regular answers.
+  const skip = new Set(dailyPuzzle(data, k).map((x) => x.answer));
+  return pickAnswer(cat, k, skip); // cat.id ("bonus-…") gives its own order
+}
+function bonusLink() {
+  const cat = bonusCategory(key);
+  const b = store.bonus?.[key];
+  const status = b?.done ? (b.won ? ` · won in ${b.guesses.length}, +${b.points} points` : ' · played') : '';
+  return el('p', { class: 'bonus-link' },
+    el('a', { href: './?bonus=1' }, `🎁 Bonus round: ${cat.name}`),
+    ` · ${BONUS_GUESSES} guesses, up to ${BONUS_GUESSES * cat.multiplier} points${status}`);
+}
+
 async function init() {
   const res = await fetch('data/people.json');
   data = await res.json();
   peopleById = new Map(data.people.map((p) => [p.id, p]));
   store = load();
   key = todayKey();
-  day = store.days[key];
+  bonus = new URLSearchParams(location.search).has('bonus');
+  if (bonus) maxGuesses = BONUS_GUESSES;
+  day = book()[key];
 
   $('#built-at').textContent = new Date(data.builtAt).toLocaleDateString(undefined, { dateStyle: 'long' });
   $('#subtitle').textContent = `Puzzle #${puzzleNumber(key)} · ${new Date().toLocaleDateString(undefined, { dateStyle: 'full' })}`;
@@ -111,7 +160,13 @@ async function init() {
   setupTabs();
   setupSearch();
   setupReports();
-  if (day?.category) startCategory(day.category, false);
+  if (bonus) {
+    $('#bonus-note').hidden = false;
+    $('#bonus-note').replaceChildren(el('b', {}, '🎁 Bonus round. '),
+      `An extra puzzle with ${BONUS_GUESSES} guesses. Its points add to your total, but it doesn't change your daily streak. `,
+      el('a', { href: './' }, 'Back to the daily puzzle'));
+    startCategory(bonusCategory(key).id, !day?.category);
+  } else if (day?.category) startCategory(day.category, false);
   else showChooser();
 }
 
@@ -130,18 +185,19 @@ function showChooser() {
       ),
     );
   }
+  $('#bonus-teaser').replaceChildren(bonusLink());
 }
 
 function startCategory(categoryId, isNew) {
-  category = data.categories.find((c) => c.id === categoryId);
-  if (!category) { delete store.days[key]; save(); return showChooser(); }
+  category = bonus ? bonusCategory(key) : data.categories.find((c) => c.id === categoryId);
+  if (!category) { delete book()[key]; save(); return showChooser(); }
   // The answer comes from the fixed daily schedule in people.json. Once a
   // player starts, their answer is also saved, so it never changes for them.
-  const scheduled = dailyPuzzle(data, key).find((x) => x.category.id === categoryId)?.answer;
+  const scheduled = bonus ? bonusAnswer(category, key) : dailyPuzzle(data, key).find((x) => x.category.id === categoryId)?.answer;
   answer = peopleById.get(day?.answer) ?? peopleById.get(scheduled) ?? peopleById.get(pickAnswer(category, key));
   pool = category.people.map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
-    day = store.days[key] = { category: categoryId, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
+    day = book()[key] = { category: category.id, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
     save();
   }
   $('#choose').hidden = true;
@@ -149,10 +205,10 @@ function startCategory(categoryId, isNew) {
   $('#title').textContent = category.name;
   $('#play-lead').replaceChildren(
     'Today\'s mystery person is one of the ',
-    el('b', {}, category.name.toLowerCase()),
+    el('b', {}, (category.themeOf ?? category.name).toLowerCase()),
     '. ',
     el('span', { class: `tier tier--${category.tier}` }, `${cap(category.tier)} · ×${category.multiplier}`),
-    ` Use the search box at the top to make up to ${MAX_GUESSES} guesses.`,
+    ` Use the search box at the top to make up to ${maxGuesses} guesses.`,
   );
   render();
   resetIdleTimer();
@@ -166,10 +222,10 @@ function render() {
   $('#search').hidden = done;
   const input = $('#guess-input');
   input.disabled = done;
-  if (!done) input.placeholder = `Guess ${guesses.length + 1} of ${MAX_GUESSES}: search for a person…`;
+  if (!done) input.placeholder = `Guess ${guesses.length + 1} of ${maxGuesses}: search for a person…`;
 
   // Status line
-  const left = MAX_GUESSES - guesses.length;
+  const left = maxGuesses - guesses.length;
   $('#status').textContent = done
     ? ''
     : `${left} ${left === 1 ? 'guess' : 'guesses'} left.` +
@@ -193,7 +249,7 @@ function render() {
     );
     rows.append(tr);
   });
-  for (let i = guesses.length; i < MAX_GUESSES && !done; i++) {
+  for (let i = guesses.length; i < maxGuesses && !done; i++) {
     rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER && !day.hint ? 'Hint unlocks before this guess' : '')));
   }
 
@@ -288,7 +344,7 @@ function renderResult(guesses) {
     ? `You got it in ${guesses.length}! +${day.points} points`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
   const shareText = `Daily people puzzle #${puzzleNumber(key)} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}\n${location.origin}`;
+    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${maxGuesses} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}\n${location.origin}`;
 
   // Share: the phone's share sheet where there is one, otherwise copy.
   // The grid has colours only, never names, so it doesn't spoil the answer.
@@ -307,6 +363,7 @@ function renderResult(guesses) {
       answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
     el('pre', {}, grid),
     el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    bonus ? '' : bonusLink(),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -339,8 +396,8 @@ function makeGuess(person) {
   justGuessed = true;
   if (person.id === answer.id) {
     day.done = true; day.won = true;
-    day.points = (MAX_GUESSES + 1 - day.guesses.length) * category.multiplier;
-  } else if (day.guesses.length >= MAX_GUESSES) {
+    day.points = (maxGuesses + 1 - day.guesses.length) * category.multiplier;
+  } else if (day.guesses.length >= maxGuesses) {
     day.done = true; day.won = false; day.points = 0;
   }
   save();
@@ -441,7 +498,7 @@ const SAMPLE_LEADERBOARD = [
 function myStats() {
   const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
   const wins = days.filter(([, d]) => d.won);
-  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0);
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + bonusPoints();
   let best = 0, run = 0, prev = null;
   for (const [k, d] of days) {
     const n = puzzleNumber(k);
@@ -451,6 +508,8 @@ function myStats() {
   }
   return { points, wins: wins.length, best };
 }
+
+function bonusPoints() { return Object.values(store.bonus ?? {}).reduce((s, d) => s + (d.points || 0), 0); }
 
 function renderLeaderboard() {
   const me = { name: 'You', ...myStats(), isMe: true };
@@ -468,7 +527,7 @@ function renderLeaderboard() {
 function renderStats() {
   const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
   const wins = days.filter(([, d]) => d.won);
-  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0);
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + bonusPoints();
   // Streak: consecutive puzzle numbers won, ending today or yesterday.
   let streak = 0, best = 0, run = 0, prev = null;
   for (const [k, d] of days) {
@@ -484,6 +543,7 @@ function renderStats() {
     ['Puzzles played', days.length],
     ['Wins', `${wins.length}${days.length ? ` (${Math.round((wins.length / days.length) * 100)}%)` : ''}`],
     ['Total points', points],
+    ['Bonus rounds won', Object.values(store.bonus ?? {}).filter((d) => d.won).length],
     ['Current streak', streak],
     ['Best streak', best],
   ];

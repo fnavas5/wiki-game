@@ -66,9 +66,11 @@
 
       <!-- PUZZLE TAB -->
       <section data-panel="game">
+        <div class="notice notice--bonus" id="bonus-note" role="note" hidden></div>
         <div id="choose" hidden>
           <p class="lead">Each day there are three categories. Pick <b>one</b>: harder categories are worth more points. You can only play one category per day.</p>
           <div class="category-list" id="category-list"></div>
+          <div id="bonus-teaser"></div>
         </div>
 
         <div id="play" hidden>
@@ -129,6 +131,7 @@
           <li>Arrows point the way to the answer. For years, ← means the answer was born (or died) earlier and → later. For languages, ↑ means more and ↓ fewer.</li>
           <li>Need help? After three guesses you can press <b>Reveal hint</b> to see the person's photo and short description. The hint is never shown unless you ask for it.</li>
           <li>Facts that match are filled in on the mystery person's infobox as you go.</li>
+          <li><b>Bonus round:</b> every day there's an optional extra puzzle with 10 guesses. Weekdays have a theme (Musicians Monday, Sports Tuesday, Writers' Wednesday, Thinkers' Thursday, Film Friday). Weekends have the Weekend challenge: the least-known people from every category, worth ×4. Bonus points add to your total but don't change your daily streak.</li>
           <li>Too hard? Press <b>I quit</b> twice to see the answer. It counts as a loss (no points, and your streak ends), and you can tell us it was too hard so we can tune the puzzles.</li>
         </ul>
         <h2 class="section-heading">Scoring</h2>

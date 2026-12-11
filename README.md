@@ -21,6 +21,15 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
   90 seconds without a new guess the game asks "Is this one too hard?".
   Quitting scores 0 points, ends the win streak, and opens the report form
   pre-filled with "This was too hard" (report kind `too-hard`).
+- **Bonus round** (`?bonus=1`): an optional extra puzzle every day, linked
+  under the categories and from the result. 10 guesses, points `11 − guesses`
+  times the multiplier. Weekdays have a theme (Musicians Monday, Sports
+  Tuesday, Writers' Wednesday, Thinkers' Thursday, Film Friday) using that
+  category's people and multiplier. Saturday and Sunday have the **Weekend
+  challenge**: the least-viewed quarter of all people, ×4. Bonus points add to
+  the total, but bonus games aren't daily wins and don't touch the streak. The
+  answer comes from the formula in `daily.js` (not the locked schedule yet) and
+  is never one of that day's three regular answers.
 - **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
   category's difficulty: easy ×1, medium ×2, hard ×3.
 - A **Leaderboard** tab shows **made-up placeholder players** for now, with
