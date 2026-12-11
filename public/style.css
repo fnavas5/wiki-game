@@ -467,11 +467,14 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .bonus-link { margin: 0.75rem 0 0; }
 #bonus-teaser .bonus-link { font-size: 1rem; padding: 0.6rem 0.75rem; border: 1px dashed #a78bd4; border-radius: var(--border-radius-base); background: #faf7fe; }
 /* Today's other categories, after the first pick is finished */
-.more-categories { margin: 0.75rem 0 0; padding: 0.6rem 0.75rem; border: 1px solid var(--border-color-subtle, #c8ccd1); border-radius: var(--border-radius-base); background: var(--background-color-base, #fff); }
-.more-categories p { margin: 0 0 0.35rem; }
-.more-categories ul { margin: 0; padding-left: 1.25rem; }
-.more-categories li { margin: 0.2rem 0; }
-.more-categories .tier { margin-left: 0.25rem; }
+.more-categories { margin: 1rem 0 0; }
+.more-categories__title { font-family: var(--font-family-serif); font-size: 1.25rem; font-weight: normal; margin: 0 0 0.25rem; }
+.more-categories > .category-card__meta { margin: 0; }
+.more-categories .category-list { margin-top: 0.75rem; }
+a.category-card, a.category-card:visited { color: inherit; text-decoration: none; }
+a.category-card:hover { text-decoration: none; }
+.category-card.is-done { opacity: 0.75; }
+.more-categories__back { margin: 0.75rem 0 0; }
 /* Hints: the article's first line (name hidden) and a blurred photo */
 .infobox__image { overflow: hidden; }
 .infobox__image img.is-blurred { filter: blur(14px); transform: scale(1.08); }
