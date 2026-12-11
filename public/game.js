@@ -609,6 +609,31 @@ function makeGuess(person) {
   save();
   render();
   if (day.done) $('#result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  else showNewestGuess();
+}
+
+// On phones the guess table sits below the infobox and is wider than the
+// screen, so after a guess bring the new row into view: close the on-screen
+// keyboard, scroll the row to the middle of the screen (below the pinned
+// search box) and scroll the table back to its left edge.
+const isSmallScreen = () => window.matchMedia('(max-width: 720px)').matches;
+function showNewestGuess() {
+  if (!isSmallScreen()) return;
+  const row = $('#guess-rows tr.is-new') || $('#guess-rows tr:not(.empty):last-child');
+  if (!row) return;
+  $('#guess-input').blur();
+  $('.table-wrap').scrollLeft = 0;
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Scroll the page itself (not scrollIntoView, which on phones can move only
+  // the zoomed "visual" viewport while the keyboard is closing), after a beat
+  // so the keyboard has started to close.
+  setTimeout(() => {
+    const header = $('.site-header').getBoundingClientRect().bottom;
+    const box = row.getBoundingClientRect();
+    const room = window.innerHeight - header;
+    const top = window.scrollY + box.top - header - Math.max(0, (room - box.height) / 2);
+    window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
+  }, 150);
 }
 
 // ---- Search (typeahead) ------------------------------------------------------
@@ -622,7 +647,7 @@ function setupSearch() {
   let active = -1;
 
   const close = () => { menu.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
-  const choose = (p) => { input.value = ''; close(); makeGuess(p); input.focus(); };
+  const choose = (p) => { input.value = ''; close(); makeGuess(p); if (!isSmallScreen()) input.focus(); };
   const highlight = (i) => {
     active = i;
     [...menu.children].forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
