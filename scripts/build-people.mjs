@@ -8,6 +8,8 @@
 //      an English Wikipedia article and are linked from many language editions.
 //   2. Fetches the facts the game compares: birth year, death year, gender,
 //      citizenship (and its continent), occupations, photo, short description.
+//      When someone has several citizenships or genders, identity.mjs picks
+//      the main one the game compares; the others are kept too.
 //   3. Ranks people by English Wikipedia pageviews over the last 12 months
 //      (Wikimedia Pageviews API). If that API is unavailable, it falls back to
 //      the number of Wikipedia language editions as the popularity measure.
@@ -20,6 +22,14 @@
 import { writeFile, readFile, mkdir } from "node:fs/promises";
 import { CATEGORIES } from "./categories.mjs";
 import { addSchedule } from "./schedule.mjs";
+import {
+  keepGender,
+  orderGenders,
+  orderCountries,
+  fetchCountryFacts,
+  fetchDemonyms,
+} from "./identity.mjs";
+import { pathToFileURL } from "node:url";
 
 // ---- Settings you may want to tweak ----------------------------------------
 const MIN_SITELINKS = Number(process.env.MIN_SITELINKS ?? 40); // first, rough popularity cut
@@ -44,7 +54,7 @@ const viewsWindowKey = () => viewsEnd.toISOString().slice(0, 10);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
 
-async function sparql(query, attempt = 1) {
+export async function sparql(query, attempt = 1) {
   let res;
   try {
     res = await fetch(SPARQL, {
@@ -104,10 +114,10 @@ async function candidates(occupationQid) {
 }
 
 // Step 2: details for a batch of people.
-async function details(ids) {
+export async function details(ids) {
   const values = ids.map((id) => `wd:${id}`).join(" ");
   const rows = await sparql(`
-    SELECT ?p ?label ?desc ?title ?sl ?birth ?death ?genderLabel
+    SELECT ?p ?label ?desc ?title ?sl ?birth ?death ?gender ?genderLabel
            ?country ?countryLabel ?sovereign ?continentLabel ?occ ?occLabel ?image
     WHERE {
       VALUES ?p { ${values} }
@@ -142,7 +152,7 @@ async function details(ids) {
         sitelinks: Number(r.sl.value),
         births: new Set(),
         deaths: new Set(),
-        gender: r.genderLabel?.value ?? null,
+        genders: [], // every gender Wikidata lists, in the order it gave them
         countries: new Map(), // qid -> {name, sovereign, continents:Set}
         occupations: new Map(), // qid -> label
         image: r.image?.value ?? null,
@@ -151,6 +161,9 @@ async function details(ids) {
     }
     p.births.add(r.birth.value);
     if (r.death) p.deaths.add(r.death.value);
+    if (r.gender && r.genderLabel && keepGender(qid(r.gender.value)) &&
+        !p.genders.includes(r.genderLabel.value))
+      p.genders.push(r.genderLabel.value);
     if (r.country && r.countryLabel) {
       const cid = qid(r.country.value);
       const c = p.countries.get(cid) ?? {
@@ -223,9 +236,25 @@ function median(nums) {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 }
 
-function pickCountry(countries) {
-  const list = [...countries.values()];
-  return list.find((c) => c.sovereign) ?? list[0] ?? null;
+// A person's citizenships with the main one first (see identity.mjs).
+export function rankCountries(p, facts, demonyms) {
+  const list = [...p.countries].map(([id, c]) => ({ id, ...c }));
+  return orderCountries(list, { description: p.description, ...facts }, demonyms);
+}
+
+// Extra facts used to choose the main citizenship: sport country, birthplace
+// country and every country's demonym. Returns { facts, demonyms }.
+export async function countryFacts(people) {
+  const facts = new Map();
+  const ids = people.map((p) => p.id);
+  for (let i = 0; i < ids.length; i += 150) {
+    for (const [id, f] of await fetchCountryFacts(ids.slice(i, i + 150), sparql))
+      facts.set(id, f);
+    await sleep(500);
+  }
+  const countryIds = [...new Set(people.flatMap((p) => [...p.countries.keys()]))];
+  const demonyms = await fetchDemonyms(countryIds, sparql);
+  return { facts, demonyms };
 }
 
 // Commons file URL -> a 330px thumbnail URL served by Wikimedia.
@@ -275,13 +304,16 @@ async function fetchPeople() {
     await sleep(500);
   }
   console.log("");
+  console.log("Fetching sport and birth countries, to pick each main citizenship…");
+  const { facts, demonyms } = await countryFacts([...byId.values()]);
 
   // Turn raw rows into the compact shape the game uses; drop incomplete people.
   const people = new Map();
   for (const p of byId.values()) {
     const born = year(p.births);
-    const country = pickCountry(p.countries);
-    if (born === null || !p.gender || !country || !p.occupations.size) continue;
+    const countries = rankCountries(p, facts.get(p.id), demonyms);
+    const genders = orderGenders(p.genders);
+    if (born === null || !genders.length || !countries.length || !p.occupations.size) continue;
     if (/^Q\d+$/.test(p.name)) continue; // no English label
     people.set(p.id, {
       id: p.id,
@@ -290,9 +322,13 @@ async function fetchPeople() {
       wiki: p.title,
       born,
       died: p.deaths.size ? year(p.deaths) : null,
-      gender: p.gender,
-      country: country.name,
-      countries: [...new Set([...p.countries.values()].map((c) => c.name))],
+      // gender and country are the main ones, which the game compares.
+      // genders (only when there is more than one) and countries list them
+      // all, main one first.
+      gender: genders[0],
+      ...(genders.length > 1 ? { genders } : {}),
+      country: countries[0].name,
+      countries: [...new Set(countries.map((c) => c.name))],
       continents: [
         ...new Set([...p.countries.values()].flatMap((c) => [...c.continents])),
       ],
@@ -470,7 +506,10 @@ async function main() {
   console.log(`Wrote ${out.people.length} people to public/data/people.json`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+// Run only when started directly (not when another script imports it).
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
