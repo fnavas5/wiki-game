@@ -300,6 +300,9 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .site-footer p { margin: 0.3rem 0; }
 .footer-links { list-style: none; margin: 0 0 0.6rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; font-size: 0.8125rem; }
 
+/* Menu button for the page tabs: phones only (see Small screens) */
+.menu-button { display: none; }
+
 /* ---- Small screens ------------------------------------------------------ */
 @media (max-width: 720px) {
   .site-header__inner { flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 1rem; }
@@ -321,6 +324,41 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
   .search { flex: 1; flex-basis: auto; }
   .search__input { min-height: 2.5rem; font-size: 1rem; } /* 16px stops iPhone zooming in */
   .search__menu { max-height: 50vh; }
+
+  /* The page tabs live in a ☰ menu in the header instead of a row of links
+     that wraps onto three lines. */
+  .menu-button {
+    display: grid; place-items: center; flex: none; margin-left: auto;
+    width: 2.5rem; height: 2.5rem; padding: 0; cursor: pointer;
+    font-size: 1.3rem; line-height: 1; color: var(--color-base);
+    background: var(--background-color-base);
+    border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base);
+  }
+  .menu-button[aria-expanded="true"] { background: var(--background-color-interactive); }
+  .tabs { display: none; }
+  .tabs.is-open {
+    display: flex; flex-direction: column; justify-content: flex-start;
+    position: fixed; z-index: 30; top: var(--menu-top, 3.5rem); right: 0.5rem;
+    width: min(16rem, calc(100vw - 1rem)); padding: 0.25rem 0;
+    background: var(--background-color-base);
+    border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  }
+  .tabs.is-open .tabs__left, .tabs.is-open .tabs__right { flex-direction: column; gap: 0; }
+  .tabs.is-open .tabs__right { border-top: 1px solid var(--border-color-muted); margin-top: 0.25rem; padding-top: 0.25rem; }
+  .tabs.is-open .tab {
+    text-align: left; padding: 0.7rem 1rem; margin: 0; font-size: 1rem;
+    border-bottom: 0; border-left: 3px solid transparent;
+  }
+  .tabs.is-open .tab.is-selected { border-left-color: var(--color-base); background: var(--background-color-neutral-subtle); }
+  .article__title { margin-top: 0.25rem; }
+
+  /* Guesses first; the mystery person's infobox (with the hint buttons) moves
+     below the guess list, before the result. */
+  #play { display: flex; flex-direction: column; }
+  #play > * { order: 1; }
+  #play > .infobox, #play > .result { order: 2; }
+  #play > .infobox { margin-top: 0.5rem; }
 }
 
 /* Leaderboard (placeholder data for now) */

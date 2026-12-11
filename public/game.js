@@ -44,6 +44,8 @@ function mainOccupation(person, category) {
 }
 function lifeStatus(p) { return p.died == null ? 'Living' : `Died ${formatYear(p.died)}`; }
 function formatYear(y) { return y < 0 ? `${-y} BC` : String(y); }
+// Phones and narrow windows (matches the 720px breakpoint in style.css)
+const isSmallScreen = () => window.matchMedia('(max-width: 720px)').matches;
 const CLOSE_YEARS = 5; // a birth or death year this near the answer's is "close"
 // Numbers: ↑ the answer's is higher, ↓ lower.
 function arrow(guess, answer) { return answer > guess ? ' ↑' : answer < guess ? ' ↓' : ''; }
@@ -263,7 +265,7 @@ function render() {
   $('#search').hidden = done;
   const input = $('#guess-input');
   input.disabled = done;
-  if (!done) input.placeholder = `Guess ${guesses.length + 1} of ${maxGuesses}: search for a person…`;
+  if (!done) input.placeholder = `Guess ${guesses.length + 1} of ${maxGuesses}: ${isSmallScreen() ? "type a name" : "search for a person…"}`;
 
   // Status line
   const left = maxGuesses - guesses.length;
@@ -616,7 +618,6 @@ function makeGuess(person) {
 // screen, so after a guess bring the new row into view: close the on-screen
 // keyboard, scroll the row to the middle of the screen (below the pinned
 // search box) and scroll the table back to its left edge.
-const isSmallScreen = () => window.matchMedia('(max-width: 720px)').matches;
 function showNewestGuess() {
   if (!isSmallScreen()) return;
   const row = $('#guess-rows tr.is-new') || $('#guess-rows tr:not(.empty):last-child');
@@ -704,8 +705,24 @@ function setupTabs() {
       if (tab.dataset.tab === 'stats') renderStats();
       if (tab.dataset.tab === 'leaderboard') renderLeaderboard();
       if (tab.dataset.tab === 'archive') renderArchive();
+      setMenuOpen(false);
     });
   }
+  // Phones: the tabs open from the ☰ button in the header.
+  $('#menu-button').addEventListener('click', (e) => {
+    e.stopPropagation();
+    setMenuOpen($('#menu-button').getAttribute('aria-expanded') !== 'true');
+  });
+  $('#report-open').addEventListener('click', () => setMenuOpen(false));
+  document.addEventListener('click', (e) => { if (!$('#page-menu').contains(e.target)) setMenuOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenuOpen(false); });
+}
+function setMenuOpen(open) {
+  const button = $('#menu-button'), menu = $('#page-menu');
+  if (open) menu.style.setProperty('--menu-top', `${Math.max(0, $('.site-header').getBoundingClientRect().bottom) + 4}px`);
+  menu.classList.toggle('is-open', open);
+  button.setAttribute('aria-expanded', String(open));
+  if (open) menu.querySelector('.tab.is-selected')?.focus();
 }
 
 // ---- Past puzzles (archive) -------------------------------------------------------
