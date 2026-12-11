@@ -179,16 +179,16 @@ let archive = false;
 // puzzle, to compare guess counts. No server: it's all in the link.
 let challenge = null;
 // Extra categories (?extra=<category id>): once today's first pick is
-// finished, the other two categories can be played too. Like archive games,
-// they're saved separately (store.extra[category][date]) and never count
-// toward points, streaks, stats, the leaderboard or the shared result: only
-// the first pick of the day does, so nobody can try all three and keep the best.
+// finished, the other two categories can be played too. They're saved
+// separately (store.extra[category][date]). Their points add to your total
+// (like the bonus round), but only the first pick counts as the day's game
+// for wins, streaks and the daily stats.
 let extra = null;
 const book = () => (bonus ? (store.bonus ??= {})
   : extra ? ((store.extra ??= {})[extra] ??= {})
   : archive ? (store.archive ??= {}) : store.days);
-// Doesn't count toward points: archive and extra-category games.
-const forFun = () => archive || !!extra;
+// Doesn't count toward points: archive games.
+const forFun = () => archive;
 const FIRST_DAY = new Date(EPOCH).toISOString().slice(0, 10);
 function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
 
@@ -274,7 +274,7 @@ async function init() {
     $('#archive-note').hidden = false;
     $('#archive-note').replaceChildren(
       el('b', {}, 'Extra category. '),
-      'Just for fun: only your first pick each day counts toward your points, streak and stats. ',
+      'Its points add to your total, but only your first pick each day counts for your streak. ',
       el('a', { href: './' }, 'Back to your daily puzzle'),
     );
   }
@@ -603,7 +603,7 @@ function otherCategoriesBox() {
   if (!others.length) return '';
   return el('div', { class: 'more-categories' },
     el('p', {}, el('b', {}, extra ? 'Today\'s other categories' : 'Want more? Try today\'s other categories'),
-      ' · just for fun, only your first pick counts for points'),
+      ' · points add to your total, your streak only follows your first pick'),
     el('ul', {}, ...others.map((c) => {
       const g = extraGame(c.id);
       const status = !g ? '' : !g.done ? ' · in progress' : g.won ? ` · won in ${g.guesses.length}` : g.gaveUp ? ' · gave up' : ' · lost';
@@ -1015,7 +1015,7 @@ const SAMPLE_LEADERBOARD = [
 function myStats() {
   const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
   const wins = days.filter(([, d]) => d.won);
-  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + bonusPoints();
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + extraPoints();
   let best = 0, run = 0, prev = null;
   for (const [k, d] of days) {
     const n = puzzleNumber(k);
@@ -1026,7 +1026,11 @@ function myStats() {
   return { points, wins: wins.length, best };
 }
 
-function bonusPoints() { return Object.values(store.bonus ?? {}).reduce((s, d) => s + (d.points || 0), 0); }
+// Points from the bonus round and extra categories, on top of the daily picks.
+function extraPoints() {
+  const games = [...Object.values(store.bonus ?? {}), ...Object.values(store.extra ?? {}).flatMap((byDay) => Object.values(byDay))];
+  return games.reduce((s, d) => s + (d.points || 0), 0);
+}
 
 function renderLeaderboard() {
   const me = { name: 'You', ...myStats(), isMe: true };
@@ -1044,7 +1048,7 @@ function renderLeaderboard() {
 function renderStats() {
   const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
   const wins = days.filter(([, d]) => d.won);
-  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + bonusPoints();
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + extraPoints();
   // Streak: consecutive puzzle numbers won, ending today or yesterday.
   let streak = 0, best = 0, run = 0, prev = null;
   for (const [k, d] of days) {
