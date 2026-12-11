@@ -41,8 +41,10 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
-The live site never calls Wikipedia or Wikidata. Only photos are loaded from
-Wikimedia Commons. The one server-side piece is `api/report.js`, for problem
+During a game the live site never calls Wikipedia or Wikidata. Photos are
+loaded from Wikimedia Commons, and once a game ends the "Did you know?" fact is
+fetched from Wikipedia's public page-summary API (with an `Api-User-Agent`
+header naming the game). The one server-side piece is `api/report.js`, for problem
 reports.
 
 ## Refreshing the data
