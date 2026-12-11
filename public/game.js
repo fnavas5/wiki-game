@@ -101,6 +101,9 @@ let data, peopleById, store, key, day, category, answer, pool;
 // stats or the leaderboard.
 const TODAY = todayKey();
 let archive = false;
+// Challenge links (?day=…&cat=…&friend=4): a friend's result on the same
+// puzzle, to compare guess counts. No server: it's all in the link.
+let challenge = null;
 const book = () => (archive ? (store.archive ??= {}) : store.days);
 const FIRST_DAY = new Date(EPOCH).toISOString().slice(0, 10);
 function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
@@ -118,6 +121,14 @@ async function init() {
     archive = !store.days[key]?.done;
   }
   day = book()[key];
+
+  const params = new URLSearchParams(location.search);
+  const friend = params.get('friend');
+  const friendCat = dailyPuzzle(data, key).find((x) => x.category.id === params.get('cat'))?.category;
+  if (friendCat && /^([1-7]|X)$/.test(friend ?? '')) {
+    challenge = { cat: friendCat.id, friend };
+    if (day?.category === challenge.cat && !day.challenge) { day.challenge = friend; save(); }
+  }
 
   $('#built-at').textContent = new Date(data.builtAt).toLocaleDateString(undefined, { dateStyle: 'long' });
   $('#subtitle').textContent = `Puzzle #${puzzleNumber(key)} · ${dateOf(key).toLocaleDateString(undefined, { dateStyle: 'full' })}`;
@@ -147,9 +158,12 @@ function showChooser() {
   $('#search').hidden = true;
   const list = $('#category-list');
   list.replaceChildren();
+  showChallengeNote();
   for (const { category: c } of dailyPuzzle(data, key)) {
+    const picked = challenge?.cat === c.id;
     list.append(
-      el('button', { class: 'category-card', type: 'button', onclick: () => startCategory(c.id, true) },
+      el('button', { class: `category-card${picked ? ' is-challenge' : ''}`, type: 'button', onclick: () => startCategory(c.id, true) },
+        picked ? el('span', { class: 'category-card__badge' }, '⚔️ Your friend\'s pick') : '',
         el('span', { class: 'category-card__name' }, c.name),
         el('span', {}, el('span', { class: `tier tier--${c.tier}` }, `${cap(c.tier)} · ×${c.multiplier} points`)),
         el('span', { class: 'category-card__meta' }, `${c.people.length} possible people`),
@@ -168,8 +182,10 @@ function startCategory(categoryId, isNew) {
   pool = category.people.map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
     day = book()[key] = { category: categoryId, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
+    if (challenge?.cat === categoryId) day.challenge = challenge.friend;
     save();
   }
+  showChallengeNote();
   $('#choose').hidden = true;
   $('#play').hidden = false;
   $('#title').textContent = category.name;
@@ -331,8 +347,9 @@ function renderResult(guesses) {
     el('h2', {}, headline),
     el('p', {}, 'The answer was ', el('a', { href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, el('b', {}, answer.name)),
       answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
+    challengeVerdict(),
     el('pre', {}, grid),
-    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', key === TODAY ? el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.') : el('a', { href: './?tab=archive' }, 'Play another past puzzle')),
+    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', challengeButton(), ' ', key === TODAY ? el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.') : el('a', { href: './?tab=archive' }, 'Play another past puzzle')),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -340,6 +357,54 @@ function renderResult(guesses) {
       el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: () => openReport() }, 'Report a problem')),
     ),
   );
+}
+
+// ---- Challenge a friend -----------------------------------------------------------
+function friendText(f) { return f === 'X' ? 'didn\'t get it' : `got it in ${f} ${f === '1' ? 'guess' : 'guesses'}`; }
+
+function showChallengeNote() {
+  const note = $('#challenge-note');
+  note.hidden = !challenge;
+  if (!challenge) return;
+  const cat = data.categories.find((c) => c.id === challenge.cat);
+  if (!day?.category) {
+    note.replaceChildren(el('b', {}, '⚔️ You\'ve been challenged! '),
+      `A friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend)}. Pick ${cat.name} below to play the same puzzle and see who does better.`);
+  } else if (day.category !== challenge.cat) {
+    note.replaceChildren(el('b', {}, '⚔️ Challenge: '),
+      `your friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend)}, but you picked a different category, so your games can't be compared.`);
+  } else if (!day.done) {
+    note.replaceChildren(el('b', {}, '⚔️ Challenge: '), `your friend ${friendText(challenge.friend)}. Can you beat them?`);
+  } else note.hidden = true; // the result box shows the comparison
+}
+
+// Who did better: fewer guesses wins; a loss or quit is worst.
+function challengeVerdict() {
+  const f = day.challenge;
+  if (!f) return '';
+  const mine = day.won ? day.guesses.length : 99;
+  const theirs = f === 'X' ? 99 : Number(f);
+  const you = day.won ? `you got it in ${day.guesses.length}` : 'you didn\'t get it';
+  const verdict = mine < theirs ? 'You win! 🏆' : mine > theirs ? 'Your friend wins this one.' : 'It\'s a tie!';
+  return el('p', { class: 'challenge-result' }, el('b', {}, '⚔️ Challenge: '), `Your friend ${friendText(f)}, ${you}. ${verdict}`);
+}
+
+// A link to this exact puzzle (day and category) with your result in it.
+// It never contains the answer.
+function challengeButton() {
+  const u = new URL('./', location.href);
+  u.search = new URLSearchParams({ day: key, cat: category.id, friend: day.won ? String(day.guesses.length) : 'X' });
+  const text = `Daily people puzzle #${puzzleNumber(key)} · ${category.name}: I ${day.won ? `got it in ${day.guesses.length}` : 'didn\'t get it'}. Can you beat me?`;
+  const btn = el('button', { class: 'button button--quiet', type: 'button', onclick: async () => {
+    if (navigator.share) {
+      try { await navigator.share({ text, url: u.href }); return; }
+      catch (err) { if (err.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(`${text}\n${u.href}`); btn.textContent = '✓ Link copied! Send it to a friend'; }
+    catch { btn.textContent = 'Could not copy'; }
+    setTimeout(() => { btn.textContent = '⚔️ Challenge a friend'; }, 2500);
+  } }, '⚔️ Challenge a friend');
+  return btn;
 }
 
 async function copyResult(text, btn) {
