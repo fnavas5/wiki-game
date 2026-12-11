@@ -15,7 +15,7 @@ const STEPS = [
   {
     title: 'Welcome!',
     body: `<p>Every day there's a mystery person. You have <b>seven tries</b> to guess who it is.</p>
-           <p>Start by picking <b>one of today's three categories</b>. Harder ones are worth more points, and you get one pick per day.</p>
+           <p>Start by picking <b>one of today's three categories</b>. Harder ones are worth more points. Only your first pick counts for points, but once it's done you can play the other two for fun.</p>
            <p>Then type your guesses in the <b>search bar at the top</b> of the page:</p>
            <div class="tour-mock tour-mock--header" aria-hidden="true">
              <span class="tour-mock__mark">?</span>
