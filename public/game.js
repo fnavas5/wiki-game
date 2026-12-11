@@ -7,7 +7,8 @@ import { dailyPuzzle, puzzleNumber, pickAnswer } from './daily.js';
 
 const MAX_GUESSES = 7;
 const IDLE_PROMPT_MS = 90 * 1000; // ask "too hard?" after this long without a guess
-const HINT_AFTER = 3; // the "Reveal hint" button unlocks after this many wrong guesses
+const HINT_AFTER = 3; // hint 1 (the article's first line, name hidden) unlocks after this many wrong guesses
+const HINT2_AFTER = 5; // hint 2, the last one (a blurred photo), unlocks after this many
 const STORAGE_KEY = 'people-puzzle-v1';
 
 const $ = (sel) => document.querySelector(sel);
@@ -173,9 +174,11 @@ function render() {
   $('#status').textContent = done
     ? ''
     : `${left} ${left === 1 ? 'guess' : 'guesses'} left.` +
-      (day.hint ? '' : guesses.length >= HINT_AFTER
-        ? ' Stuck? You can reveal a hint in the infobox.'
-        : ` A hint unlocks after ${HINT_AFTER} guesses.`);
+      (hintLevel() >= 2 ? '' : hintLevel() === 1
+        ? (guesses.length >= HINT2_AFTER ? ' One last hint is ready in the infobox.' : ` A last hint unlocks after ${HINT2_AFTER} guesses.`)
+        : guesses.length >= HINT_AFTER
+          ? ' Stuck? You can reveal a hint in the infobox.'
+          : ` A hint unlocks after ${HINT_AFTER} guesses.`);
 
   // Guess rows, plus empty rows for the guesses still to come
   const rows = $('#guess-rows');
@@ -194,7 +197,7 @@ function render() {
     rows.append(tr);
   });
   for (let i = guesses.length; i < MAX_GUESSES && !done; i++) {
-    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER && !day.hint ? 'Hint unlocks before this guess' : '')));
+    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER && !hintLevel() ? 'Hint unlocks before this guess' : i === HINT2_AFTER && guesses.length < HINT2_AFTER && hintLevel() < 2 ? 'Last hint unlocks before this guess' : '')));
   }
 
   renderInfobox(guesses);
@@ -227,42 +230,62 @@ function renderInfobox(guesses) {
   $('#ib-name').textContent = showAll ? answer.name : 'Mystery person';
   const img = $('#ib-image');
   const caption = $('#ib-caption');
-  // The photo and description fade in gently. They are only redrawn when
-  // they change, so they don't fade in again after every guess.
-  const alt = showAll ? answer.name : 'Photo of the mystery person';
+  const level = hintLevel();
+  const fresh = level > shownLevel; // fade in only what was just revealed
+  shownLevel = level;
+
+  // Photo: hidden until hint 2, blurred while playing, sharp once it's over.
+  const alt = showAll ? answer.name : 'Blurred photo of the mystery person';
   const shown = img.querySelector('img');
-  if (clue && answer.image) {
-    if (shown?.getAttribute('src') === answer.image.src) shown.alt = alt;
-    else img.replaceChildren(el('img', { class: 'fade-in', src: answer.image.src, alt, onload: (e) => e.target.classList.add('is-loaded') }));
+  if ((showAll || level >= 2) && answer.image) {
+    const cls = showAll ? '' : 'is-blurred';
+    if (shown?.getAttribute('src') === answer.image.src) { shown.alt = alt; shown.className = `fade-in is-loaded ${cls}`; }
+    else img.replaceChildren(el('img', { class: `fade-in ${cls}`, src: answer.image.src, alt, onload: (e) => e.target.classList.add('is-loaded') }));
   } else if (!img.querySelector('.infobox__silhouette')) {
     img.replaceChildren(el('div', { class: 'infobox__silhouette', 'aria-hidden': 'true' }));
   }
-  if (clue) {
-    if (!caption.dataset.clue) {
-      caption.dataset.clue = '1';
-      const text = el('span', { class: 'fade-in' },
+
+  if (showAll) {
+    if (caption.dataset.state !== 'done') {
+      caption.dataset.state = 'done';
+      caption.replaceChildren(el('span', {},
         answer.description ? cap(hideDates(answer.description)) : 'No description available.',
         answer.image ? el('span', {}, ' (', el('a', { href: answer.image.page, target: '_blank', rel: 'noopener' }, 'photo'), ')') : '',
-      );
-      caption.replaceChildren(text);
-      requestAnimationFrame(() => requestAnimationFrame(() => text.classList.add('is-loaded')));
+      ));
     }
-  } else {
-    delete caption.dataset.clue;
+    return renderInfoboxRows(known, values, labels, showAll);
+  }
+  caption.dataset.state = '';
+  const parts = [];
+  if (level >= 1 && day.firstLine === undefined && !loadingFirstLine) loadFirstLine(day, answer);
+  if (level >= 1) {
+    const line = day.firstLine === undefined ? 'Loading the first line…'
+      : day.firstLine || (answer.description ? cap(hideDates(answer.description)) : 'No first line available.');
+    const box = el('span', { class: `first-line${fresh && level === 1 ? ' fade-in' : ''}` }, el('b', {}, 'First line: '), line);
+    parts.push(box);
+    if (fresh && level === 1) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('is-loaded')));
+  }
+  if (level < 2) {
     const wrong = guesses.filter((g) => g.id !== answer.id).length;
-    const ready = wrong >= HINT_AFTER;
-    const btn = el('button', {
-      class: `button button--quiet hint-button${ready && justGuessed && wrong === HINT_AFTER ? ' is-flashing' : ''}`,
-      type: 'button',
-      disabled: !ready,
-      onclick: revealHint,
-    }, ready ? '💡 Reveal hint' : `💡 Hint after ${HINT_AFTER} guesses`);
-    caption.replaceChildren(
-      el('span', { class: 'hint-note' }, 'The hint shows the person\'s photo and a short description.'),
-      btn,
+    const need = level === 0 ? HINT_AFTER : HINT2_AFTER;
+    const ready = wrong >= need;
+    parts.push(
+      el('span', { class: 'hint-note' }, level === 0
+        ? 'Hint 1 shows the first line of the person\'s Wikipedia article, with the name hidden.'
+        : 'Hint 2, the last one, shows a blurred photo.'),
+      el('button', {
+        class: `button button--quiet hint-button${ready && justGuessed && wrong === need ? ' is-flashing' : ''}`,
+        type: 'button',
+        disabled: !ready,
+        onclick: revealHint,
+      }, ready ? `💡 Reveal hint ${level + 1}` : `💡 Hint ${level + 1} after ${need} guesses`),
     );
   }
+  caption.replaceChildren(...parts);
+  renderInfoboxRows(known, values, labels, showAll);
+}
 
+function renderInfoboxRows(known, values, labels, showAll) {
   $('#ib-rows').replaceChildren(
     ...COLUMNS.map((c) => {
       const show = showAll || known[c];
@@ -288,7 +311,7 @@ function renderResult(guesses) {
     ? `You got it in ${guesses.length}! +${day.points} points`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
   const shareText = `Daily people puzzle #${puzzleNumber(key)} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES} · ${day.points} points${day.hint ? ' · 💡 hint used' : ''}\n${grid}\n${location.origin}`;
+    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${MAX_GUESSES} · ${day.points} points${hintLevel() ? ` · 💡 ${hintLevel()} ${hintLevel() === 1 ? 'hint' : 'hints'}` : ''}\n${grid}\n${location.origin}`;
 
   // Share: the phone's share sheet where there is one, otherwise copy.
   // The grid has colours only, never names, so it doesn't spoil the answer.
@@ -324,11 +347,56 @@ async function copyResult(text, btn) {
 }
 
 let justGuessed = false;
+// ---- Hints --------------------------------------------------------------------------
+// Two hints, only ever shown when asked for:
+//   1. after 3 wrong guesses: the first line of the person's Wikipedia article,
+//      with the name and dates hidden (fetched when revealed, then saved);
+//   2. after 5 wrong guesses, the last hint: a blurred photo (it stays blurred).
+// Older saved games used day.hint = true for the photo hint; treat that as both.
+let shownLevel = 0;
+function hintLevel() { return day.hints ?? (day.hint ? 2 : 0); }
+
 function revealHint() {
-  if (day.done || day.hint) return;
+  const level = hintLevel();
+  if (day.done || level >= 2) return;
+  day.hints = level + 1;
   day.hint = true;
   save();
   render();
+}
+
+const API_USER_AGENT_HINT = 'DailyPeoplePuzzle/1.0 (https://wiki-game-swart.vercel.app; independent game using Wikipedia data)';
+let loadingFirstLine = false;
+async function loadFirstLine(d, person) {
+  loadingFirstLine = true;
+  try {
+    const r = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(person.wiki.replaceAll(' ', '_'))}`,
+      { headers: { 'Api-User-Agent': API_USER_AGENT_HINT } });
+    const j = r.ok ? await r.json() : null;
+    d.firstLine = redactFirstLine(j?.extract_html || j?.extract || '', person);
+  } catch { d.firstLine = ''; }
+  loadingFirstLine = false;
+  save();
+  if (d === day) render();
+}
+
+// The article's first sentence, with the name, any (bracketed) part such as
+// dates or pronunciation, and every word of the name blacked out.
+const BLOCK = '█████';
+function redactFirstLine(html, person) {
+  if (!html) return '';
+  const doc = new DOMParser().parseFromString(`<div>${html.replace(/<b>[\s\S]*?<\/b>/g, BLOCK)}</div>`, 'text/html');
+  let text = (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+  // Drop bracketed parts, innermost first (dates, pronunciation, other names).
+  for (let i = 0; i < 3; i++) text = text.replace(/\s*\([^()]*\)/g, '');
+  const first = text.split(/(?<!\b(?:[A-Z]|Jr|Sr|Dr|Mr|Mrs|Ms|St|Mt|vs|c|ca|U\.S|U\.K|No)\.)(?<=[.!?])\s+(?=[A-Z"“])/)[0] ?? '';
+  const words = new Set([...person.name.split(/[\s,-]+/), ...person.wiki.split(/[\s,()-]+/)]
+    .map((w) => w.replace(/[^\p{L}'’]/gu, ''))
+    .filter((w) => w.length >= 3));
+  let out = first;
+  for (const w of words) out = out.replace(new RegExp(`(?<![\\p{L}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:'s|’s)?(?![\\p{L}])`, 'giu'), BLOCK);
+  out = out.replace(new RegExp(`${BLOCK}(?:[\\s,]*${BLOCK})+`, 'g'), BLOCK);
+  return out.length > 320 ? out.slice(0, 317).replace(/\s+\S*$/, '') + '…' : out;
 }
 
 function makeGuess(person) {

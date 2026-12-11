@@ -321,3 +321,7 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .quit__prompt { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; background: #fef6e7; border: 1px solid #fc3; border-radius: var(--border-radius-base); padding: 0.4em 0.6em; animation: reveal 0.6s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .quit__prompt { animation: none; } }
 .result__share .button { margin: 0.15rem 0; }
+/* Hints: the article's first line (name hidden) and a blurred photo */
+.infobox__image { overflow: hidden; }
+.infobox__image img.is-blurred { filter: blur(14px); transform: scale(1.08); }
+.first-line { display: block; text-align: left; margin: 0.25em 0 0.5em; line-height: 1.45; }
