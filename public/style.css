@@ -325,3 +325,4 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .archive li { padding: 0.35rem 0; border-bottom: 1px solid var(--border-color-subtle); }
 .archive__status.is-won { color: var(--match-border); font-weight: 700; }
 .archive__status.is-lost { color: var(--color-destructive); }
+.result__share .button { margin: 0.15rem 0; }
