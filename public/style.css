@@ -470,3 +470,8 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .infobox__image { overflow: hidden; }
 .infobox__image img.is-blurred { filter: blur(14px); transform: scale(1.08); }
 .first-line { display: block; text-align: left; margin: 0.25em 0 0.5em; line-height: 1.45; }
+
+/* How to play: the short summary at the top */
+.tldr { background: #eaf3ff; border-left: 4px solid #36c; border-radius: var(--border-radius-base); padding: 0.6em 0.9em; margin: 0.25rem 0 1rem; font-size: 0.9375rem; }
+.tldr p { margin: 0; }
+.tldr .tldr__label { font-weight: bold; font-size: 0.75rem; letter-spacing: 0.06em; color: #36c; margin-bottom: 0.2em; }
