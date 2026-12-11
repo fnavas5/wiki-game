@@ -324,3 +324,4 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .result__read { margin: 0.5rem 0 0.75rem; }
 .read-button, .read-button:visited { display: inline-block; text-decoration: none; color: #fff; line-height: 1.5rem; }
 .read-button:hover { text-decoration: none; color: #fff; }
+.result__share .button { margin: 0.15rem 0; }
