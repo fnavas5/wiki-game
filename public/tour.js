@@ -15,7 +15,13 @@ const STEPS = [
   {
     title: 'Welcome!',
     body: `<p>Every day there's a mystery person. You have <b>seven tries</b> to guess who it is.</p>
-           <p>Start by picking <b>one of today's three categories</b>. Harder ones are worth more points, and you get one pick per day.</p>`,
+           <p>Start by picking <b>one of today's three categories</b>. Harder ones are worth more points, and you get one pick per day.</p>
+           <p>Then type your guesses in the <b>search bar at the top</b> of the page:</p>
+           <div class="tour-mock tour-mock--header" aria-hidden="true">
+             <span class="tour-mock__mark">?</span>
+             <span class="tour-mock__search tour-spot">🔍 Search for a person…</span>
+             <span class="tour-mock__menu">☰</span>
+           </div>`,
   },
   {
     title: 'Read the colours',
@@ -38,7 +44,16 @@ const STEPS = [
   },
   {
     title: 'Stuck?',
-    body: `<p>After 3 guesses you can reveal a hint, and after 5 a second one. If it's really too hard, you can quit and see the answer.</p>
+    body: `<p class="tour-where"><b>Hints</b> are in the Mystery person box, under the photo. The first unlocks after 3 guesses, the second after 5.</p>
+           <div class="tour-mock tour-mock--infobox" aria-hidden="true">
+             <span class="tour-mock__title">Mystery person</span>
+             <span class="tour-mock__photo"></span>
+             <span class="tour-mock__button tour-spot">💡 Reveal hint 1</span>
+           </div>
+           <p class="tour-where"><b>Quit</b> is just under the intro, above your guesses. It shows you the answer.</p>
+           <div class="tour-mock" aria-hidden="true">
+             <span class="tour-mock__button tour-spot">This is too hard. I quit</span>
+           </div>
            <p>You can replay this tour any time from <b>How to play</b>.</p>`,
   },
 ];
