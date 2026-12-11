@@ -1,0 +1,32 @@
+/* ---- Newcomer tour (tour.js) ------------------------------------------- */
+.tour { width: min(26rem, calc(100vw - 2rem)); }
+.tour .dialog__body { min-height: 15.5rem; }
+.tour .dialog__body p { margin: 0 0 0.6em; }
+.tour__count { font-size: 0.75rem; color: var(--color-subtle); margin: 0 1.5rem; }
+.tour__footer { justify-content: space-between; align-items: center; }
+.tour__footer > div { display: flex; gap: 0.5rem; }
+.tour__dots { display: flex; gap: 0.35rem; }
+.tour__dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--border-color-subtle); }
+.tour__dot.is-current { background: var(--border-color-progressive); }
+.tour-tiles { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.25rem 0 0.75rem; }
+.tour-tile { border: 1px solid var(--border-color-subtle); padding: 0.25em 0.6em; font-weight: 600; }
+.tour-tile--match { background: var(--match-bg); box-shadow: inset 3px 0 0 var(--match-border); }
+.tour-tile--close { background: var(--close-bg); box-shadow: inset 3px 0 0 var(--close-border); }
+.tour-tile--miss { background: var(--miss-bg); color: var(--color-subtle); }
+.tour-list { margin: 0 0 0.6em; padding-left: 1.2em; }
+.tour-replay { margin: 0.25rem 0 1rem; }
+/* Small drawings of real page parts, so newcomers know where to look */
+.tour-mock { display: flex; align-items: center; gap: 0.5rem; margin: 0.25rem 0 0.75rem; }
+.tour-mock--header { border: 1px solid var(--border-color-muted); background: #fff; padding: 0.4rem 0.5rem; }
+.tour-mock__mark { flex: none; width: 1.8rem; height: 1.8rem; border: 1px solid var(--border-color-base); border-radius: 50%; display: grid; place-items: center; font-family: var(--font-family-serif); }
+.tour-mock__search { flex: 1; border: 1px solid var(--border-color-base); padding: 0.3em 0.5em; color: var(--color-subtle); white-space: nowrap; overflow: hidden; }
+.tour-mock__menu { flex: none; border: 1px solid var(--border-color-base); padding: 0.15em 0.45em; }
+.tour-mock--infobox { flex-direction: column; gap: 0.3rem; width: 11rem; border: 1px solid var(--border-color-base); background: var(--background-color-neutral-subtle, #f8f9fa); padding: 0.35rem; }
+.tour-mock__title { font-weight: bold; font-size: 0.8125rem; }
+.tour-mock__photo { width: 3rem; height: 3.4rem; background: #c8ccd1; border-radius: 50% 50% 0.3rem 0.3rem; }
+.tour-mock__button { border: 1px solid var(--border-color-base); background: var(--background-color-interactive, #eaecf0); padding: 0.2em 0.6em; border-radius: var(--border-radius-base); font-size: 0.8125rem; white-space: nowrap; }
+.tour-where { margin-bottom: 0.3em !important; }
+/* Pulsing blue ring around the part being pointed out */
+.tour-spot { box-shadow: 0 0 0 2px var(--border-color-progressive); animation: tour-spot 1.6s ease-in-out infinite; }
+@keyframes tour-spot { 50% { box-shadow: 0 0 0 4px rgba(51, 102, 204, 0.35); } }
+@media (prefers-reduced-motion: reduce) { .tour-spot { animation: none; } }
