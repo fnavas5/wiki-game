@@ -322,3 +322,4 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 @media (prefers-reduced-motion: reduce) { .quit__prompt { animation: none; } }
 /* "Did you know?" fact after the game */
 .fact { margin: 0.5rem 0 0.75rem; padding: 0.5rem 0.75rem; background: var(--background-color-base, #fff); border: 1px solid var(--border-color-subtle, #c8ccd1); border-radius: var(--border-radius-base, 2px); line-height: 1.5; }
+.result__share .button { margin: 0.15rem 0; }
