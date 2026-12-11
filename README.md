@@ -21,7 +21,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
   `Api-User-Agent` header) and saved; if that fails, the short description is
   shown instead. After **5** wrong guesses **Reveal hint 2**, the last one,
   shows a blurred photo. The photo stays blurred until the game ends.
-- **I quit:** pressed twice ("Are you sure?" first) it reveals the answer. After
+- **This is too hard. I quit:** pressed twice ("Are you sure?" first) it reveals the answer. After
   90 seconds without a new guess the game asks "Is this one too hard?".
   Quitting scores 0 points, ends the win streak, and opens the report form
   pre-filled with "This was too hard" (report kind `too-hard`).
