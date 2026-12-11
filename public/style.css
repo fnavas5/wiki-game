@@ -206,6 +206,22 @@ a:visited { color: var(--color-visited); }
 #guesses tr.empty td { color: var(--color-placeholder); height: 2.4em; }
 td.match { background: var(--match-bg); box-shadow: inset 3px 0 0 var(--match-border); }
 td.close { background: var(--close-bg); box-shadow: inset 3px 0 0 var(--close-border); }
+td.is-explained { cursor: pointer; text-decoration: underline dotted var(--close-border); text-underline-offset: 3px; }
+td.is-explained:focus-visible, td.is-tipped { outline: 2px solid var(--close-border); outline-offset: -2px; }
+.tile-tip {
+  position: absolute; z-index: 20; max-width: min(18rem, calc(100vw - 16px));
+  padding: 0.5em 0.7em; border: 1px solid var(--close-border); border-radius: 4px;
+  background: var(--background-color-base); color: var(--color-base);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); font-size: 0.9rem; line-height: 1.4;
+  animation: tip-in 0.12s ease-out;
+}
+.tile-tip::before {
+  content: ''; position: absolute; top: -6px; left: calc(var(--arrow-x, 50%) - 6px);
+  width: 10px; height: 10px; background: inherit; transform: rotate(45deg);
+  border-left: 1px solid var(--close-border); border-top: 1px solid var(--close-border);
+}
+@keyframes tip-in { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .tile-tip { animation: none; } }
 td.miss { background: var(--miss-bg); color: var(--color-subtle); }
 tr.is-new td { animation: reveal 0.5s ease-out both; }
 tr.is-new td:nth-child(3) { animation-delay: 0.05s; }

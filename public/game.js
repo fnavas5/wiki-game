@@ -50,6 +50,14 @@ function arrow(guess, answer) { return answer > guess ? ' ↑' : answer < guess 
 // Years: → the answer's is later (more recent), ← earlier.
 function timeArrow(guess, answer) { return answer > guess ? ' →' : answer < guess ? ' ←' : ''; }
 
+// "5 years away" plus which way, for the words shown when a yellow tile is tapped.
+function yearsAway(guessYear, answerYear, verb) {
+  const n = Math.abs(answerYear - guessYear);
+  return `${n} ${n === 1 ? 'year' : 'years'} away: the mystery person ${verb} ${n} ${n === 1 ? 'year' : 'years'} ${answerYear > guessYear ? 'later' : 'earlier'}.`;
+}
+
+// Each cell has text, a state (match, close or miss) and, when close, "why":
+// a sentence explaining it, shown when the player taps the yellow tile.
 function compare(guess, answer, category) {
   const cells = {};
   // Born
@@ -57,15 +65,18 @@ function compare(guess, answer, category) {
   cells.born = {
     text: formatYear(guess.born) + timeArrow(guess.born, answer.born),
     state: gap === 0 ? 'match' : gap <= CLOSE_YEARS ? 'close' : 'miss',
+    why: yearsAway(guess.born, answer.born, 'was born'),
   };
   // Gender
   cells.gender = { text: guess.gender, state: guess.gender === answer.gender ? 'match' : 'miss' };
   // Citizenship
   const sharedCountry = guess.countries.some((c) => answer.countries.includes(c));
   const sharedContinent = guess.continents.some((c) => answer.continents.includes(c));
+  const continent = guess.continents.find((c) => answer.continents.includes(c));
   cells.country = {
     text: sharedCountry ? guess.countries.find((c) => answer.countries.includes(c)) : guess.country,
     state: sharedCountry ? 'match' : sharedContinent ? 'close' : 'miss',
+    why: `Same continent: the mystery person is from ${continent}, but not from ${guess.country}.`,
   };
   // Occupation
   const occ = mainOccupation(guess, category);
@@ -74,6 +85,7 @@ function compare(guess, answer, category) {
     state: answer.occupations.includes(occ)
       ? 'match'
       : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
+    why: `Related work: the mystery person isn't a ${occ}, but shares another of ${guess.name}'s occupations.`,
   };
   // Living or dead
   const sameStatus = (guess.died == null) === (answer.died == null);
@@ -85,12 +97,14 @@ function compare(guess, answer, category) {
     state: !sameStatus ? 'miss'
       : guess.died === answer.died ? 'match'
       : Math.abs(guess.died - answer.died) <= CLOSE_YEARS ? 'close' : 'miss',
+    why: sameStatus && guess.died != null ? yearsAway(guess.died, answer.died, 'died') : '',
   };
   // Languages (number of Wikipedia editions)
   const ratio = Math.abs(guess.sitelinks - answer.sitelinks) / answer.sitelinks;
   cells.languages = {
     text: guess.sitelinks + arrow(guess.sitelinks, answer.sitelinks),
     state: guess.sitelinks === answer.sitelinks ? 'match' : ratio <= 0.1 ? 'close' : 'miss',
+    why: `Within 10%: the mystery person has articles in a few ${answer.sitelinks > guess.sitelinks ? 'more' : 'fewer'} languages than ${guess.sitelinks}.`,
   };
   return cells;
 }
@@ -278,6 +292,7 @@ function render() {
 
   // Guess rows, plus empty rows for the guesses still to come
   const rows = $('#guess-rows');
+  closeTip();
   rows.replaceChildren();
   guesses.forEach((g, i) => {
     const cells = compare(g, answer, category);
@@ -288,7 +303,12 @@ function render() {
         el('a', { href: wikiUrl(g), target: '_blank', rel: 'noopener' }, g.name),
         el('small', {}, g.description),
       ),
-      COLUMNS.map((c) => el('td', { class: cells[c].state }, cells[c].text)),
+      COLUMNS.map((c) => cells[c].state === 'close'
+        ? el('td', { class: 'close is-explained', tabindex: '0', role: 'button', 'aria-label': `${cells[c].text}. ${cells[c].why}`,
+            onclick: (e) => toggleTip(e.currentTarget, cells[c].why),
+            onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleTip(e.currentTarget, cells[c].why); } } },
+          cells[c].text)
+        : el('td', { class: cells[c].state }, cells[c].text)),
     );
     rows.append(tr);
   });
@@ -635,6 +655,36 @@ function showNewestGuess() {
     window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
   }, 150);
 }
+
+// ---- Tile explanations ----------------------------------------------------------
+// Tapping (or clicking) a yellow tile shows in words how close it is, such as
+// "5 years away: the mystery person was born 5 years later." Tapping it again,
+// tapping anywhere else, scrolling the table or pressing Escape closes it.
+let tip = null;
+function toggleTip(cell, text) {
+  if (tip?.cell === cell) return closeTip();
+  closeTip();
+  const box = el('div', { class: 'tile-tip', role: 'status' }, text);
+  document.body.append(box);
+  const r = cell.getBoundingClientRect();
+  const w = box.offsetWidth;
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), document.documentElement.clientWidth - w - 8);
+  box.style.left = `${left + window.scrollX}px`;
+  box.style.top = `${r.bottom + window.scrollY + 6}px`;
+  box.style.setProperty('--arrow-x', `${Math.min(Math.max(12, r.left + r.width / 2 - left), w - 12)}px`);
+  cell.classList.add('is-tipped');
+  tip = { cell, box };
+}
+function closeTip() {
+  if (!tip) return;
+  tip.box.remove();
+  tip.cell.classList.remove('is-tipped');
+  tip = null;
+}
+document.addEventListener('click', (e) => { if (tip && !tip.cell.contains(e.target)) closeTip(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTip(); });
+window.addEventListener('resize', closeTip);
+document.addEventListener('scroll', (e) => { if (tip && e.target !== document && e.target.contains?.(tip.cell)) closeTip(); }, true);
 
 // ---- Search (typeahead) ------------------------------------------------------
 function normalize(s) {
