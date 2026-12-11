@@ -221,6 +221,15 @@ td.is-explained:focus-visible, td.is-tipped { outline: 2px solid var(--close-bor
   border-left: 1px solid var(--close-border); border-top: 1px solid var(--close-border);
 }
 @keyframes tip-in { from { opacity: 0; transform: translateY(-3px); } }
+td.has-more { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+td.has-more:not(.close) { text-decoration: none; }
+td.is-held { outline: 2px solid var(--color-progressive); outline-offset: -2px; }
+.more-mark {
+  display: inline-block; margin-left: 0.3em; font-size: 0.75em; vertical-align: super;
+  color: var(--color-progressive); animation: more-pulse 2.4s ease-in-out infinite;
+}
+@keyframes more-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .more-mark { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .tile-tip { animation: none; } }
 td.miss { background: var(--miss-bg); color: var(--color-subtle); }
 tr.is-new td { animation: reveal 0.5s ease-out both; }
