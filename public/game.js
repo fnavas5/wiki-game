@@ -69,6 +69,10 @@ function moreGenders(p) {
   return parts.join(' ');
 }
 
+// The continents of a person's main citizenship. Falls back to the continents
+// of all their citizenships if the data has no entry for that country.
+function mainContinents(p) { return data.countryContinents?.[p.country] ?? p.continents; }
+
 // "5 years away" plus which way, for the words shown when a yellow tile is tapped.
 function yearsAway(guessYear, answerYear, verb) {
   const n = Math.abs(answerYear - guessYear);
@@ -103,13 +107,15 @@ function compare(guess, answer, category) {
   // by, such as Brazil for Ronaldinho, who also holds Spanish citizenship)
   // decides a match. Sharing any other citizenship, or a continent, is close.
   const shared = guess.countries.find((c) => answer.countries.includes(c));
-  const continent = guess.continents.find((c) => answer.continents.includes(c));
+  // Same continent compares the two MAIN citizenships (Messi's Spanish one
+  // doesn't put him in Europe).
+  const continent = mainContinents(guess).find((c) => mainContinents(answer).includes(c));
   cells.country = {
     text: guess.country,
     state: guess.country === answer.country ? 'match' : shared || continent ? 'close' : 'miss',
     why: shared
       ? `Shared citizenship: both are citizens of ${shared}, but the mystery person's main citizenship is elsewhere.`
-      : `Same continent: the mystery person is from ${continent}, but not from ${guess.country}.`,
+      : `Same continent: the mystery person's main citizenship is also in ${continent}, but it isn't ${guess.country}.`,
     more: guess.countries.length > 1
       ? `${guess.name}'s main citizenship is ${guess.country}. Also: ${guess.countries.filter((c) => c !== guess.country).join(', ')}.`
       : '',

@@ -309,11 +309,19 @@ async function fetchPeople() {
 
   // Turn raw rows into the compact shape the game uses; drop incomplete people.
   const people = new Map();
+  // Country name -> its continents, so the game can tell which continent a
+  // person's main citizenship is on (a person's "continents" covers all of
+  // their citizenships).
+  const countryContinents = {};
   for (const p of byId.values()) {
     const born = year(p.births);
     const countries = rankCountries(p, facts.get(p.id), demonyms);
     const genders = orderGenders(p.genders);
     if (born === null || !genders.length || !countries.length || !p.occupations.size) continue;
+    for (const c of countries)
+      countryContinents[c.name] = [
+        ...new Set([...(countryContinents[c.name] ?? []), ...c.continents]),
+      ];
     if (/^Q\d+$/.test(p.name)) continue; // no English label
     people.set(p.id, {
       id: p.id,
@@ -340,6 +348,7 @@ async function fetchPeople() {
   return {
     people: [...people.values()],
     candidateCount: Object.fromEntries(candidateCount),
+    countryContinents,
   };
 }
 
@@ -497,6 +506,10 @@ async function main() {
     categories,
     people: [...people.values()].filter((p) => used.has(p.id)),
   };
+  const usedCountries = new Set(out.people.flatMap((p) => p.countries));
+  out.countryContinents = Object.fromEntries(
+    Object.entries(raw.countryContinents ?? {}).filter(([name]) => usedCountries.has(name)),
+  );
   // Keep the day-by-day answer schedule from the previous data, so this
   // refresh can't change any day that is already scheduled.
   const previous = await readFile(OUT, "utf8").then(JSON.parse).catch(() => null);
