@@ -538,6 +538,36 @@ function renderStats() {
     ['Best streak', best],
   ];
   $('#stats-table tbody').replaceChildren(...rows.map(([k, v]) => el('tr', {}, el('th', { scope: 'row', style: 'text-align:left' }, k), el('td', {}, String(v)))));
+  renderDistribution(days);
+}
+
+// Guess distribution: how many wins took 1, 2, ... 7 guesses, plus losses.
+// Today's result is highlighted.
+function renderDistribution(days) {
+  const counts = Array(MAX_GUESSES).fill(0);
+  let lost = 0;
+  for (const [, d] of days) {
+    if (d.won) counts[d.guesses.length - 1]++;
+    else lost++;
+  }
+  const today = store.days[key];
+  const todayRow = today?.done ? (today.won ? today.guesses.length - 1 : MAX_GUESSES) : -1;
+  const rows = [...counts.map((n, i) => [String(i + 1), n]), ['Lost', lost]];
+  const most = Math.max(1, ...rows.map(([, n]) => n));
+  const box = $('#distribution');
+  box.replaceChildren(
+    el('h2', { class: 'section-heading' }, 'Guess distribution'),
+    days.length
+      ? el('div', { class: 'dist', role: 'table', 'aria-label': 'Wins by number of guesses' },
+          rows.map(([label, n], i) => el('div', { class: 'dist__row', role: 'row' },
+            el('span', { class: 'dist__label', role: 'rowheader' }, label),
+            el('span', { class: 'dist__track', role: 'cell' },
+              el('span', { class: `dist__bar${i === todayRow ? ' is-today' : ''}${i === MAX_GUESSES ? ' is-lost' : ''}`, style: `width: ${Math.max(n / most * 100, n ? 6 : 0)}%` }),
+              el('span', { class: 'dist__count' }, String(n)),
+            ),
+          )))
+      : el('p', {}, 'Play a puzzle to see how many guesses your wins take.'),
+  );
 }
 
 // ---- Problem reports ----------------------------------------------------------
