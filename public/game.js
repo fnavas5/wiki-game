@@ -50,6 +50,37 @@ function arrow(guess, answer) { return answer > guess ? ' ↑' : answer < guess 
 // Years: → the answer's is later (more recent), ← earlier.
 function timeArrow(guess, answer) { return answer > guess ? ' →' : answer < guess ? ' ←' : ''; }
 
+// Gender values: "gender" is the main one; "genders" (only when Wikidata lists
+// more than one) has them all, main one first.
+function gendersOf(p) { return p.genders ?? [p.gender]; }
+function genderGroup(g) {
+  if (g === 'male' || g === 'trans man') return 'man';
+  if (g === 'female' || g === 'trans woman') return 'woman';
+  return 'non-binary'; // non-binary, genderfluid, genderqueer, agender, …
+}
+// What a tap and hold on the gender tile shows ('' when there's nothing more).
+function moreGenders(p) {
+  const all = gendersOf(p);
+  const parts = [];
+  if (all.length > 1) parts.push(`${p.name}'s gender is listed as ${all[0]}, and also ${all.slice(1).join(', ')}.`);
+  if (all.some((g) => genderGroup(g) === 'non-binary')) {
+    parts.push('Genderfluid, non-binary and similar identities count as the same group when guesses are compared.');
+  }
+  return parts.join(' ');
+}
+
+// Wikidata lists "statelessness" like a country (Einstein was stateless for
+// a few years). It's shown as a note, never as a shared citizenship.
+const STATELESS = 'statelessness';
+// What a tap and hold on the citizenship tile shows ('' when there's nothing more).
+function moreCountries(p) {
+  const others = p.countries.filter((c) => c !== p.country && c !== STATELESS);
+  const parts = [];
+  if (others.length) parts.push(`${p.name}'s main citizenship is ${p.country}. Also: ${others.join(', ')}.`);
+  if (p.country !== STATELESS && p.countries.includes(STATELESS)) parts.push('Was stateless at one point.');
+  return parts.join(' ');
+}
+
 // The continents of a person's main citizenship. Falls back to the continents
 // of all their citizenships if the data has no entry for that country.
 function mainContinents(p) { return data.countryContinents?.[p.country] ?? p.continents; }
@@ -72,17 +103,36 @@ function compare(guess, answer, category) {
     why: yearsAway(guess.born, answer.born, 'was born'),
   };
   // Gender
-  cells.gender = { text: guess.gender, state: guess.gender === answer.gender ? 'match' : 'miss' };
-  // Citizenship
-  const sharedCountry = guess.countries.some((c) => answer.countries.includes(c));
-  // Same continent means the two MAIN citizenships are on the same continent
-  // (not a second citizenship: Messi's Spanish one doesn't put him in Europe).
+  // Gender: compared by group (a trans woman and a woman match; genderfluid
+  // and non-binary match). Some people have more than one gender listed:
+  // only the main ones decide a match, any other overlap is close.
+  const groupsOf = (p) => gendersOf(p).map(genderGroup);
+  const sharedGroup = groupsOf(guess).some((g) => groupsOf(answer).includes(g));
+  cells.gender = {
+    text: guess.gender,
+    state: genderGroup(guess.gender) === genderGroup(answer.gender) ? 'match' : sharedGroup ? 'close' : 'miss',
+    why: `Partly: ${guess.name} and the mystery person share a gender listed for them, but not their main one.`,
+    more: moreGenders(guess),
+    extra: gendersOf(guess).length - 1,
+  };
+  // Citizenship: only the main citizenship (the one a person is best known
+  // by, such as Brazil for Ronaldinho, who also holds Spanish citizenship)
+  // decides a match. Sharing any other citizenship, or a continent, is close.
+  // Having been stateless at some point isn't a shared citizenship.
+  const shared = guess.countries.find((c) => c !== STATELESS && answer.countries.includes(c));
+  // Same continent compares the two MAIN citizenships (Messi's Spanish one
+  // doesn't put him in Europe).
   const continent = mainContinents(guess).find((c) => mainContinents(answer).includes(c));
-  const sharedContinent = Boolean(continent);
   cells.country = {
-    text: sharedCountry ? guess.countries.find((c) => answer.countries.includes(c)) : guess.country,
-    state: sharedCountry ? 'match' : sharedContinent ? 'close' : 'miss',
-    why: `Same continent: the mystery person's main citizenship is also in ${continent}, but it isn't ${guess.country}.`,
+    text: guess.country === STATELESS ? 'Stateless' : guess.country,
+    state: guess.country === answer.country ? 'match' : shared || continent ? 'close' : 'miss',
+    // Yellow here has two possible reasons; say which one applies (or both).
+    why: [
+      continent ? `Same continent: the mystery person's main citizenship is also in ${continent}, but it isn't ${guess.country}.` : '',
+      shared ? `${continent ? 'Also, a' : 'A'} shared citizenship: both are citizens of ${shared}, but that isn't the mystery person's main one.` : '',
+    ].filter(Boolean).join(' '),
+    more: moreCountries(guess),
+    extra: guess.countries.length - 1,
   };
   // Occupation
   const occ = mainOccupation(guess, category);
@@ -309,12 +359,7 @@ function render() {
         el('a', { href: wikiUrl(g), target: '_blank', rel: 'noopener' }, g.name),
         el('small', {}, g.description),
       ),
-      COLUMNS.map((c) => cells[c].state === 'close'
-        ? el('td', { class: 'close is-explained', tabindex: '0', role: 'button', 'aria-label': `${cells[c].text}. ${cells[c].why}`,
-            onclick: (e) => toggleTip(e.currentTarget, cells[c].why),
-            onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleTip(e.currentTarget, cells[c].why); } } },
-          cells[c].text)
-        : el('td', { class: cells[c].state }, cells[c].text)),
+      COLUMNS.map((c) => tile(cells[c])),
     );
     rows.append(tr);
   });
@@ -663,6 +708,47 @@ function showNewestGuess() {
 }
 
 // ---- Tile explanations ----------------------------------------------------------
+// One guess tile. Yellow tiles explain themselves on a tap. Tiles with more
+// to see (other citizenships, other genders) show a softly pulsing badge
+// ("+1", "+2", or "i" for a note on how gender is compared); tap and
+// hold reveals the rest. On a tile that isn't yellow a plain tap does too.
+const HOLD_MS = 450;
+function tile(cell) {
+  const close = cell.state === 'close';
+  const more = cell.more || '';
+  if (!close && !more) return el('td', { class: cell.state }, cell.text);
+  const tap = close ? cell.why : more;
+  let timer = null, held = false;
+  const td = el('td', {
+    class: `${cell.state} is-explained${more ? ' has-more' : ''}`,
+    tabindex: '0', role: 'button',
+    'aria-label': [cell.text, close ? cell.why : '', more].filter(Boolean).join('. '),
+    onpointerdown: (e) => {
+      if (!more || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      held = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { held = true; td.classList.add('is-held'); openTip(td, more); }, HOLD_MS);
+    },
+    onpointerup: () => { clearTimeout(timer); td.classList.remove('is-held'); },
+    onpointerleave: () => clearTimeout(timer),
+    onpointercancel: () => clearTimeout(timer),
+    oncontextmenu: (e) => { if (more) e.preventDefault(); }, // no long-press menu on phones
+    onclick: (e) => {
+      if (held) { held = false; return; } // the hold already showed it
+      toggleTip(e.currentTarget, tap);
+    },
+    // Keyboard: Enter or Space shows everything there is for this tile.
+    onkeydown: (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleTip(e.currentTarget, [close ? cell.why : '', more].filter(Boolean).join(' '));
+      }
+    },
+  }, cell.text, more ? el('span', { class: 'more-mark', 'aria-hidden': 'true' }, cell.extra > 0 ? `+${cell.extra}` : 'i') : '');
+  return td;
+}
+function openTip(cell, text) { closeTip(); toggleTip(cell, text); }
+
 // Tapping (or clicking) a yellow tile shows in words how close it is, such as
 // "5 years away: the mystery person was born 5 years later." Tapping it again,
 // tapping anywhere else, scrolling the table or pressing Escape closes it.

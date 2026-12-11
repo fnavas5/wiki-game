@@ -28,6 +28,8 @@ import {
   orderCountries,
   fetchCountryFacts,
   fetchDemonyms,
+  fetchSuccessors,
+  foldHistorical,
 } from "./identity.mjs";
 import { pathToFileURL } from "node:url";
 
@@ -237,13 +239,15 @@ function median(nums) {
 }
 
 // A person's citizenships with the main one first (see identity.mjs).
-export function rankCountries(p, facts, demonyms) {
+export function rankCountries(p, facts, demonyms, successors = new Map()) {
   const list = [...p.countries].map(([id, c]) => ({ id, ...c }));
-  return orderCountries(list, { description: p.description, ...facts }, demonyms);
+  const ordered = orderCountries(list, { description: p.description, ...facts }, demonyms);
+  return foldHistorical(ordered, successors);
 }
 
 // Extra facts used to choose the main citizenship: sport country, birthplace
-// country and every country's demonym. Returns { facts, demonyms }.
+// country, every country's demonym and its later states. Returns
+// { facts, demonyms, successors }.
 export async function countryFacts(people) {
   const facts = new Map();
   const ids = people.map((p) => p.id);
@@ -254,7 +258,8 @@ export async function countryFacts(people) {
   }
   const countryIds = [...new Set(people.flatMap((p) => [...p.countries.keys()]))];
   const demonyms = await fetchDemonyms(countryIds, sparql);
-  return { facts, demonyms };
+  const successors = await fetchSuccessors(countryIds, sparql);
+  return { facts, demonyms, successors };
 }
 
 // Commons file URL -> a 330px thumbnail URL served by Wikimedia.
@@ -305,7 +310,7 @@ async function fetchPeople() {
   }
   console.log("");
   console.log("Fetching sport and birth countries, to pick each main citizenship…");
-  const { facts, demonyms } = await countryFacts([...byId.values()]);
+  const { facts, demonyms, successors } = await countryFacts([...byId.values()]);
 
   // Turn raw rows into the compact shape the game uses; drop incomplete people.
   const people = new Map();
@@ -315,7 +320,7 @@ async function fetchPeople() {
   const countryContinents = {};
   for (const p of byId.values()) {
     const born = year(p.births);
-    const countries = rankCountries(p, facts.get(p.id), demonyms);
+    const countries = rankCountries(p, facts.get(p.id), demonyms, successors);
     const genders = orderGenders(p.genders);
     if (born === null || !genders.length || !countries.length || !p.occupations.size) continue;
     for (const c of countries)

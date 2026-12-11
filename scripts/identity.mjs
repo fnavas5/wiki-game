@@ -12,6 +12,8 @@
 //   3. the country they were born in;
 //   4. a sovereign state rather than a historical or partial one;
 //   5. otherwise the first one Wikidata gave.
+// "Statelessness" (listed like a country for Einstein, Karl Marx and a few
+// others) always comes last.
 //
 // Gender: most people have one value. A few have more than one (Elliot Page:
 // trans man and non-binary). The main one is a man/woman value when there is
@@ -40,6 +42,8 @@ export function orderGenders(labels) {
   return main == null ? [] : [main, ...list.filter((g) => g !== main)];
 }
 
+const STATELESS = "Q223050"; // statelessness
+
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // countries: [{ id, name, sovereign }]; facts: { description, sport, born }
@@ -61,6 +65,9 @@ export function orderCountries(countries, facts, demonyms) {
   const scored = countries.map((c, i) => ({
     c,
     i,
+    // "Statelessness" is listed like a country on Wikidata (Einstein, Karl
+    // Marx). It is never the main one unless it is the only value.
+    stateless: c.id === STATELESS ? 1 : 0,
     pos: position(c),
     sport: c.id === facts.sport ? 0 : 1,
     born: c.id === facts.born ? 0 : 1,
@@ -68,6 +75,7 @@ export function orderCountries(countries, facts, demonyms) {
   }));
   scored.sort(
     (a, b) =>
+      a.stateless - b.stateless ||
       a.pos - b.pos ||
       a.sport - b.sport ||
       a.born - b.born ||
@@ -113,6 +121,58 @@ export async function fetchDemonyms(countryIds, sparql) {
     for (const r of rows) {
       const id = qid(r.c.value);
       out.set(id, [...(out.get(id) ?? []), r.d.value]);
+    }
+  }
+  return out;
+}
+
+// Historical states: Wikidata lists every state someone was a citizen of,
+// so Einstein has Germany and also the Weimar Republic and the Kingdom of
+// Württemberg. A country is dropped from a person's list when another one in
+// that list is its successor (Wikidata "replaced by" P1366 or "followed by"
+// P156, or the other way round "replaces" P1365 / "follows" P155, followed
+// all the way; or, for a dissolved state, the country its capital is in
+// today). The main citizenship is always kept.
+// countries: [{ id, ... }] main first; successors: Map qid -> Set of qids.
+export function foldHistorical(countries, successors) {
+  const after = (c) => successors.get(c.id) ?? new Set();
+  return countries.filter((c, i) => {
+    if (i === 0) return true;
+    return !countries.some(
+      (k, j) =>
+        j !== i &&
+        after(c).has(k.id) &&
+        // Two states that follow each other (a kingdom restored) keep the
+        // one listed first.
+        (!after(k).has(c.id) || j < i),
+    );
+  });
+}
+
+// Every later state for each country, following P1366/P156 transitively.
+export async function fetchSuccessors(countryIds, sparql) {
+  const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
+  const out = new Map();
+  for (let i = 0; i < countryIds.length; i += 100) {
+    const values = countryIds.slice(i, i + 100).map((id) => `wd:${id}`).join(" ");
+    const rows = await sparql(`
+      SELECT ?c ?s WHERE {
+        VALUES ?c { ${values} }
+        ?c (wdt:P1366|wdt:P156|^wdt:P1365|^wdt:P155)+ ?s .
+      }`);
+    // Wikidata's succession links have gaps (the Kingdom of Württemberg isn't
+    // linked to Germany), so a dissolved state also counts as followed by
+    // the country its capital is in today (Stuttgart is in Germany).
+    const capitals = await sparql(`
+      SELECT ?c ?s WHERE {
+        VALUES ?c { ${values} }
+        ?c wdt:P576 ?dissolved ; wdt:P36 ?capital .
+        ?capital wdt:P17 ?s .
+      }`);
+    for (const r of [...rows, ...capitals]) {
+      const id = qid(r.c.value);
+      if (!out.has(id)) out.set(id, new Set());
+      out.get(id).add(qid(r.s.value));
     }
   }
   return out;
