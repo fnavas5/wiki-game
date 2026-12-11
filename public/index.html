@@ -56,6 +56,7 @@
           <button class="tab" role="tab" aria-selected="false" data-tab="leaderboard">Leaderboard</button>
         </div>
         <div class="tabs__right" role="tablist">
+          <button class="tab" role="tab" aria-selected="false" data-tab="archive">Past puzzles</button>
           <button class="tab" role="tab" aria-selected="false" data-tab="stats">Your stats</button>
           <button class="tab tab--action" type="button" id="report-open">Report a problem</button>
         </div>
@@ -66,6 +67,8 @@
 
       <!-- PUZZLE TAB -->
       <section data-panel="game">
+        <div class="notice" id="archive-note" role="note" hidden></div>
+        <div class="notice notice--challenge" id="challenge-note" role="note" hidden></div>
         <div id="choose" hidden>
           <p class="lead">Each day there are three categories. Pick <b>one</b>: harder categories are worth more points. You can only play one category per day.</p>
           <div class="category-list" id="category-list"></div>
@@ -129,6 +132,8 @@
           <li>Arrows point the way to the answer. For years, ← means the answer was born (or died) earlier and → later. For languages, ↑ means more and ↓ fewer.</li>
           <li>Need help? There are two hints, and they are never shown unless you ask. After three guesses, <b>Reveal hint 1</b> shows the first line of the person's Wikipedia article with the name hidden. After five guesses, <b>Reveal hint 2</b>, the last one, shows a blurred photo.</li>
           <li>Facts that match are filled in on the mystery person's infobox as you go.</li>
+          <li>After a game, press <b>Challenge a friend</b> to send them a link to the same puzzle. When they finish, they see who needed fewer guesses.</li>
+          <li>Missed a day? Open <b>Past puzzles</b> to play earlier puzzles. They don't count toward points or streaks.</li>
           <li>Too hard? Press <b>I quit</b> twice to see the answer. It counts as a loss (no points, and your streak ends), and you can tell us it was too hard so we can tune the puzzles.</li>
         </ul>
         <h2 class="section-heading">Scoring</h2>
@@ -157,10 +162,17 @@
         </table>
       </section>
 
+      <!-- PAST PUZZLES TAB (archive) -->
+      <section data-panel="archive" hidden>
+        <p class="lead">Missed a day? Play any past puzzle. Archive games are just for fun: they don't count toward your points, streak or stats.</p>
+        <ul class="archive" id="archive-list"></ul>
+      </section>
+
       <!-- STATS TAB -->
       <section data-panel="stats" hidden>
         <p class="lead">Your stats are kept only in this browser.</p>
         <table class="wikitable" id="stats-table"><tbody></tbody></table>
+        <div id="distribution"></div>
       </section>
     </main>
   </div>

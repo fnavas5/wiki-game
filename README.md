@@ -46,7 +46,9 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
 During a game the live site only calls Wikipedia if the player reveals hint 1
-(the article's first line). Photos are loaded from Wikimedia Commons. The one server-side piece is `api/report.js`, for problem
+(the article's first line). Photos are loaded from Wikimedia Commons, and once a
+game ends the "Did you know?" fact is fetched from Wikipedia's public
+page-summary API (with an `Api-User-Agent` header naming the game). The one server-side piece is `api/report.js`, for problem
 reports.
 
 ## Refreshing the data
