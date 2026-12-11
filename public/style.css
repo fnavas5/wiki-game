@@ -303,10 +303,24 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 /* ---- Small screens ------------------------------------------------------ */
 @media (max-width: 720px) {
   .site-header__inner { flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 1rem; }
-  .search { flex-basis: 100%; max-width: none; }
+  .search { max-width: none; }
   .page { padding: 0 1rem; }
   .infobox { float: none; width: auto; margin: 0 0 1rem; }
   .wordmark__tagline { display: none; }
+
+  /* While a game is on, pin the header with the search box to the top of the
+     screen, on one row: the round "?" mark, then the search box. */
+  .site-header:has(.search:not([hidden])) {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--background-color-base);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  }
+  .site-header:has(.search:not([hidden])) .site-header__inner { flex-wrap: nowrap; min-height: 0; }
+  .site-header:has(.search:not([hidden])) .wordmark__text { display: none; }
+  .site-header:has(.search:not([hidden])) .wordmark__mark { width: 2.25rem; height: 2.25rem; font-size: 1.4rem; flex: none; }
+  .search { flex: 1; flex-basis: auto; }
+  .search__input { min-height: 2.5rem; font-size: 1rem; } /* 16px stops iPhone zooming in */
+  .search__menu { max-height: 50vh; }
 }
 
 /* Leaderboard (placeholder data for now) */
