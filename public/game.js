@@ -346,7 +346,10 @@ function renderResult(guesses) {
   box.replaceChildren(
     el('h2', {}, headline),
     el('p', {}, 'The answer was ', el('a', { href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, el('b', {}, answer.name)),
-      answer.description ? `, ${answer.description}.` : '.', ' Read the Wikipedia article to learn more.'),
+      answer.description ? `, ${answer.description}.` : '.'),
+    // The payoff: go read about the person on Wikipedia.
+    el('p', { class: 'result__read' }, el('a', { class: 'button read-button', href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, `📖 Read the article about ${answer.name}`)),
+    funFact(),
     challengeVerdict(),
     el('pre', {}, grid),
     el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', challengeButton(), ' ', key === TODAY ? el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.') : el('a', { href: './?tab=archive' }, 'Play another past puzzle')),
@@ -405,6 +408,53 @@ function challengeButton() {
     setTimeout(() => { btn.textContent = '⚔️ Challenge a friend'; }, 2500);
   } }, '⚔️ Challenge a friend');
   return btn;
+}
+
+// ---- "Did you know?" ------------------------------------------------------------
+// After the game, a fact from the start of the person's Wikipedia article.
+// It is fetched from Wikipedia's public page-summary API only once the answer
+// is shown, so it can never spoil the puzzle. If it fails, nothing is shown.
+const factCache = new Map();
+const API_USER_AGENT = 'DailyPeoplePuzzle/1.0 (https://wiki-game-swart.vercel.app; independent game using Wikipedia data)';
+
+function funFact() {
+  const box = el('div', { class: 'fact', hidden: true, 'aria-live': 'polite' });
+  const person = answer;
+  const show = (text) => {
+    if (!text || answer !== person) return;
+    box.replaceChildren(el('b', {}, 'Did you know? '), text, ' ', el('a', { href: wikiUrl(person), target: '_blank', rel: 'noopener' }, 'More'));
+    box.hidden = false;
+  };
+  if (factCache.has(person.id)) show(factCache.get(person.id));
+  else {
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(person.wiki.replaceAll(' ', '_'))}`,
+      { headers: { 'Api-User-Agent': API_USER_AGENT } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { const t = pickFact(j?.extract); factCache.set(person.id, t); show(t); })
+      .catch(() => {});
+  }
+  return box;
+}
+
+// The first sentence of an article mostly repeats the short description, so
+// prefer the sentences after it (up to about 280 characters).
+function pickFact(extract) {
+  if (!extract) return '';
+  const sentences = extract
+    .replace(/\s+/g, ' ')
+    // Split after . ! ? followed by a space and a capital letter, but not after
+    // initials or common abbreviations (J. R. R., Jr., U.S., St., c.).
+    .split(/(?<!\b(?:[A-Z]|Jr|Sr|Dr|Mr|Mrs|Ms|St|Mt|vs|c|ca|U\.S|U\.K|No)\.)(?<=[.!?])\s+(?=[A-Z"“(])/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const rest = sentences.slice(1);
+  if (!rest.length) return sentences[0] ?? '';
+  let out = rest[0];
+  for (const next of rest.slice(1)) {
+    if ((out + ' ' + next).length > 280) break;
+    out += ' ' + next;
+  }
+  return out.length > 400 ? out.slice(0, 397).replace(/\s+\S*$/, '') + '…' : out;
 }
 
 async function copyResult(text, btn) {
@@ -603,6 +653,36 @@ function renderStats() {
     ['Best streak', best],
   ];
   $('#stats-table tbody').replaceChildren(...rows.map(([k, v]) => el('tr', {}, el('th', { scope: 'row', style: 'text-align:left' }, k), el('td', {}, String(v)))));
+  renderDistribution(days);
+}
+
+// Guess distribution: how many wins took 1, 2, ... 7 guesses, plus losses.
+// Today's result is highlighted.
+function renderDistribution(days) {
+  const counts = Array(MAX_GUESSES).fill(0);
+  let lost = 0;
+  for (const [, d] of days) {
+    if (d.won) counts[d.guesses.length - 1]++;
+    else lost++;
+  }
+  const today = store.days[key];
+  const todayRow = today?.done ? (today.won ? today.guesses.length - 1 : MAX_GUESSES) : -1;
+  const rows = [...counts.map((n, i) => [String(i + 1), n]), ['Lost', lost]];
+  const most = Math.max(1, ...rows.map(([, n]) => n));
+  const box = $('#distribution');
+  box.replaceChildren(
+    el('h2', { class: 'section-heading' }, 'Guess distribution'),
+    days.length
+      ? el('div', { class: 'dist', role: 'table', 'aria-label': 'Wins by number of guesses' },
+          rows.map(([label, n], i) => el('div', { class: 'dist__row', role: 'row' },
+            el('span', { class: 'dist__label', role: 'rowheader' }, label),
+            el('span', { class: 'dist__track', role: 'cell' },
+              el('span', { class: `dist__bar${i === todayRow ? ' is-today' : ''}${i === MAX_GUESSES ? ' is-lost' : ''}`, style: `width: ${Math.max(n / most * 100, n ? 6 : 0)}%` }),
+              el('span', { class: 'dist__count' }, String(n)),
+            ),
+          )))
+      : el('p', {}, 'Play a puzzle to see how many guesses your wins take.'),
+  );
 }
 
 // ---- Problem reports ----------------------------------------------------------
