@@ -251,8 +251,11 @@ async function init() {
   // the daily puzzle.
   const wantExtra = new URLSearchParams(location.search).get('extra');
   if (!bonus && wantExtra) {
-    if (otherCategories().some((c) => c.id === wantExtra)) extra = wantExtra;
-    else { location.replace('./'); return; }
+    if (!otherCategories().some((c) => c.id === wantExtra)) { location.replace('./'); return; }
+    // Once a category is started it must be finished before another one opens.
+    const unfinished = otherCategories().find((c) => c.id !== wantExtra && extraGame(c.id) && !extraGame(c.id).done);
+    if (unfinished) { location.replace(`./?extra=${encodeURIComponent(unfinished.id)}`); return; }
+    extra = wantExtra;
   }
   if (!bonus && !extra && /^\d{4}-\d{2}-\d{2}$/.test(asked ?? '') && asked >= FIRST_DAY && asked < TODAY) {
     key = asked;
@@ -609,18 +612,21 @@ function extraLink(c) {
 function otherCategoriesBox() {
   const others = otherCategories().filter((c) => c.id !== (extra ?? ''));
   if (!others.length) return '';
+  const first = data.categories.find((c) => c.id === store.days[TODAY].category);
+  // The same boxes as the first screen. Each opens that category as an extra game.
   return el('div', { class: 'more-categories' },
-    el('p', {}, el('b', {}, extra ? 'Today\'s other categories' : 'Want more? Try today\'s other categories'),
-      ' · points add to your total, your streak only follows your first pick'),
-    el('ul', {}, ...others.map((c) => {
+    el('h3', { class: 'more-categories__title' }, extra ? 'Today\'s other categories' : 'Want more? Play today\'s other categories'),
+    el('p', { class: 'category-card__meta' }, 'Their points add to your total. Your streak only follows your first pick.'),
+    el('div', { class: 'category-list' }, ...others.map((c) => {
       const g = extraGame(c.id);
-      const status = !g ? '' : !g.done ? ' · in progress' : g.won ? ` · won in ${g.guesses.length}` : g.gaveUp ? ' · gave up' : ' · lost';
-      return el('li', {},
-        el('a', { href: extraLink(c) }, c.name),
-        ' ', el('span', { class: `tier tier--${c.tier}` }, cap(c.tier)),
+      const status = !g ? `${c.people.length} possible people` : !g.done ? 'In progress: keep playing'
+        : g.won ? `Won in ${g.guesses.length}, +${g.points} points` : g.gaveUp ? 'You gave up' : 'Out of guesses';
+      return el('a', { class: `category-card${g?.done ? ' is-done' : ''}`, href: extraLink(c) },
+        el('span', { class: 'category-card__name' }, c.name),
+        el('span', {}, el('span', { class: `tier tier--${c.tier}` }, `${cap(c.tier)} · ×${c.multiplier} points`)),
         el('span', { class: 'category-card__meta' }, status));
-    }),
-    extra ? el('li', {}, el('a', { href: './' }, `Back to your daily pick (${data.categories.find((c) => c.id === store.days[TODAY].category)?.name ?? 'today'})`)) : ''),
+    })),
+    extra && first ? el('p', { class: 'more-categories__back' }, el('a', { href: './' }, `Back to your daily pick (${first.name})`)) : '',
   );
 }
 
