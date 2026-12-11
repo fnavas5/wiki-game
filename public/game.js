@@ -813,7 +813,7 @@ function renderDistribution(days) {
 // ---- Problem reports ----------------------------------------------------------
 // Sends free-text reports to /api/report (a Vercel function that stores them).
 // ---- Quitting -----------------------------------------------------------------
-// "I quit" needs two presses: the first asks "Are you sure?", the second
+// "This is too hard. I quit" needs two presses: the first asks "Are you sure?", the second
 // reveals the answer. After 90 seconds without a new guess the game gently
 // asks whether this one is too hard. Quitting counts as a loss (0 points, and
 // the win streak ends) and opens the report form pre-filled with
@@ -850,13 +850,13 @@ function renderQuit() {
       }
       giveUp();
     },
-  }, quitArmed ? 'Are you sure? Press again to see the answer' : 'I quit');
+  }, quitArmed ? 'Are you sure? Press again to see the answer' : 'This is too hard. I quit');
   if (idlePrompt) {
     box.replaceChildren(el('div', { class: 'quit__prompt', role: 'status' },
       el('span', {}, 'Is this one too hard? ',),
       el('button', { class: 'button button--quiet', type: 'button', onclick: () => { idlePrompt = false; resetIdleTimer(); renderQuit(); $('#guess-input').focus(); } }, 'Keep trying'),
       ' ',
-      el('button', { class: 'button quit__toohard', type: 'button', onclick: giveUp }, 'I quit, this is too hard'),
+      el('button', { class: 'button quit__toohard', type: 'button', onclick: giveUp }, 'This is too hard. I quit'),
     ));
   } else {
     box.replaceChildren(quitBtn);
