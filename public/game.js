@@ -97,6 +97,7 @@ function compare(guess, answer, category) {
     state: genderGroup(guess.gender) === genderGroup(answer.gender) ? 'match' : sharedGroup ? 'close' : 'miss',
     why: `Partly: ${guess.name} and the mystery person share a gender listed for them, but not their main one.`,
     more: moreGenders(guess),
+    extra: gendersOf(guess).length - 1,
   };
   // Citizenship: only the main citizenship (the one a person is best known
   // by, such as Brazil for Ronaldinho, who also holds Spanish citizenship)
@@ -112,6 +113,7 @@ function compare(guess, answer, category) {
     more: guess.countries.length > 1
       ? `${guess.name}'s main citizenship is ${guess.country}. Also: ${guess.countries.filter((c) => c !== guess.country).join(', ')}.`
       : '',
+    extra: guess.countries.length - 1,
   };
   // Occupation
   const occ = mainOccupation(guess, category);
@@ -688,7 +690,8 @@ function showNewestGuess() {
 
 // ---- Tile explanations ----------------------------------------------------------
 // One guess tile. Yellow tiles explain themselves on a tap. Tiles with more
-// to see (other citizenships, other genders) show a softly flashing ✦; tap and
+// to see (other citizenships, other genders) show a softly pulsing badge
+// ("+1", "+2", or "i" for a note on how gender is compared); tap and
 // hold reveals the rest. On a tile that isn't yellow a plain tap does too.
 const HOLD_MS = 450;
 function tile(cell) {
@@ -722,7 +725,7 @@ function tile(cell) {
         toggleTip(e.currentTarget, [close ? cell.why : '', more].filter(Boolean).join(' '));
       }
     },
-  }, cell.text, more ? el('span', { class: 'more-mark', 'aria-hidden': 'true' }, '✦') : '');
+  }, cell.text, more ? el('span', { class: 'more-mark', 'aria-hidden': 'true' }, cell.extra > 0 ? `+${cell.extra}` : 'i') : '');
   return td;
 }
 function openTip(cell, text) { closeTip(); toggleTip(cell, text); }

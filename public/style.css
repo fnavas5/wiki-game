@@ -225,10 +225,12 @@ td.has-more { -webkit-touch-callout: none; user-select: none; -webkit-user-selec
 td.has-more:not(.close) { text-decoration: none; }
 td.is-held { outline: 2px solid var(--color-progressive); outline-offset: -2px; }
 .more-mark {
-  display: inline-block; margin-left: 0.3em; font-size: 0.75em; vertical-align: super;
-  color: var(--color-progressive); animation: more-pulse 2.4s ease-in-out infinite;
+  display: inline-block; margin-left: 0.4em; min-width: 1.5em; padding: 0.1em 0.4em;
+  border-radius: 999px; background: var(--color-progressive); color: #fff;
+  font-size: 0.75rem; font-weight: 700; line-height: 1.3; text-align: center; vertical-align: 0.1em;
+  animation: more-pulse 2s ease-in-out infinite;
 }
-@keyframes more-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@keyframes more-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.55; transform: scale(0.9); } }
 @media (prefers-reduced-motion: reduce) { .more-mark { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .tile-tip { animation: none; } }
 td.miss { background: var(--miss-bg); color: var(--color-subtle); }
