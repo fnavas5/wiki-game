@@ -330,3 +330,4 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 .category-card.is-challenge { border-color: var(--color-progressive); box-shadow: 0 0 0 1px var(--color-progressive); }
 .category-card__badge { font-size: 0.8125rem; font-weight: 700; color: var(--color-progressive); }
 .challenge-result { font-size: 1.05rem; }
+.result__share .button { margin: 0.15rem 0; }
