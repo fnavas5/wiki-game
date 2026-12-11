@@ -1,0 +1,119 @@
+// Picks the citizenship and gender a person is best known by, when Wikidata
+// lists more than one. build-people.mjs uses it.
+//
+// Citizenship: Wikidata lists every passport someone has held, in no
+// particular order (Ronaldinho: Brazil and Spain; Lionel Messi: Argentina,
+// Spain and Italy). The game compares one "main" citizenship, and keeps the
+// others so they can be shown on request. The main one is, in this order:
+//   1. the nationality named first in the person's English Wikidata
+//      description ("Brazilian association football player" → Brazil),
+//      matched by the country's demonym or name ("German-born" is skipped);
+//   2. the country they represent in sport (Wikidata P1532);
+//   3. the country they were born in;
+//   4. a sovereign state rather than a historical or partial one;
+//   5. otherwise the first one Wikidata gave.
+//
+// Gender: most people have one value. A few have more than one (Elliot Page:
+// trans man and non-binary). The main one is a man/woman value when there is
+// exactly one of those, otherwise the first; the rest are kept as "others".
+
+// Values on P21 that describe animals, not people (sometimes added by mistake).
+const NOT_HUMAN_GENDERS = new Set(["Q43445", "Q44148"]); // female/male organism
+
+export function keepGender(genderQid) {
+  return !NOT_HUMAN_GENDERS.has(genderQid);
+}
+
+// The group a gender value is compared by: "man", "woman" or "non-binary"
+// (every other value, such as genderfluid, genderqueer or agender).
+export function genderGroup(label) {
+  if (label === "male" || label === "trans man") return "man";
+  if (label === "female" || label === "trans woman") return "woman";
+  return "non-binary";
+}
+
+// labels: gender labels in any order. Returns them with the main one first.
+export function orderGenders(labels) {
+  const list = [...new Set(labels)];
+  const binary = list.filter((g) => genderGroup(g) !== "non-binary");
+  const main = binary.length === 1 ? binary[0] : list[0];
+  return main == null ? [] : [main, ...list.filter((g) => g !== main)];
+}
+
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// countries: [{ id, name, sovereign }]; facts: { description, sport, born }
+// where sport and born are country qids (or null/undefined).
+// demonyms: Map country qid -> ["Brazilian", ...].
+// Returns the countries with the main one first.
+export function orderCountries(countries, facts, demonyms) {
+  const desc = facts.description ?? "";
+  const position = (c) => {
+    let best = Infinity;
+    for (const word of [c.name, ...(demonyms.get(c.id) ?? [])]) {
+      // Whole words only, so "Indian" does not match "Indiana", and not
+      // "German-born", which says where someone was born, not who they are.
+      const m = new RegExp(`(?<![\\p{L}])${escape(word)}(?![\\p{L}]|-born)`, "u").exec(desc);
+      if (m && m.index < best) best = m.index;
+    }
+    return best;
+  };
+  const scored = countries.map((c, i) => ({
+    c,
+    i,
+    pos: position(c),
+    sport: c.id === facts.sport ? 0 : 1,
+    born: c.id === facts.born ? 0 : 1,
+    sovereign: c.sovereign ? 0 : 1,
+  }));
+  scored.sort(
+    (a, b) =>
+      a.pos - b.pos ||
+      a.sport - b.sport ||
+      a.born - b.born ||
+      a.sovereign - b.sovereign ||
+      a.i - b.i,
+  );
+  return scored.map((s) => s.c);
+}
+
+// Extra facts for a batch of people: the country they play sport for and the
+// country of their birthplace.
+export async function fetchCountryFacts(ids, sparql) {
+  const values = ids.map((id) => `wd:${id}`).join(" ");
+  const rows = await sparql(`
+    SELECT ?p ?sport ?born WHERE {
+      VALUES ?p { ${values} }
+      OPTIONAL { ?p wdt:P1532 ?sport }
+      OPTIONAL { ?p wdt:P19 ?place . ?place wdt:P17 ?born }
+    }`);
+  const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
+  const out = new Map();
+  for (const r of rows) {
+    const id = qid(r.p.value);
+    const f = out.get(id) ?? { sport: null, born: null };
+    if (r.sport && !f.sport) f.sport = qid(r.sport.value);
+    if (r.born && !f.born) f.born = qid(r.born.value);
+    out.set(id, f);
+  }
+  return out;
+}
+
+// English demonyms ("Brazilian") for a list of country qids.
+export async function fetchDemonyms(countryIds, sparql) {
+  const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
+  const out = new Map();
+  for (let i = 0; i < countryIds.length; i += 300) {
+    const values = countryIds.slice(i, i + 300).map((id) => `wd:${id}`).join(" ");
+    const rows = await sparql(`
+      SELECT ?c ?d WHERE {
+        VALUES ?c { ${values} }
+        ?c wdt:P1549 ?d FILTER(lang(?d) = "en")
+      }`);
+    for (const r of rows) {
+      const id = qid(r.c.value);
+      out.set(id, [...(out.get(id) ?? []), r.d.value]);
+    }
+  }
+  return out;
+}
