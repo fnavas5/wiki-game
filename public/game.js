@@ -362,6 +362,7 @@ function pickFact(extract) {
     out += ' ' + next;
   }
   return out.length > 400 ? out.slice(0, 397).replace(/\s+\S*$/, '') + '…' : out;
+}
 
 async function copyResult(text, btn) {
   const label = btn.textContent;
