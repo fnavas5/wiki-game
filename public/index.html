@@ -6,6 +6,7 @@
   <title>Daily people puzzle</title>
   <meta name="description" content="Guess today's mystery person in seven tries. A daily puzzle built with Wikipedia and Wikidata data.">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="tour.css">
 
   <!-- Icons: browser tab, phone home screen -->
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -147,6 +148,7 @@
           <li>Missed a day? Open <b>Past puzzles</b> to play earlier puzzles. They don't count toward points or streaks.</li>
           <li>Too hard? Press <b>This is too hard. I quit</b> twice to see the answer. It counts as a loss (no points, and your streak ends), and you can tell us it was too hard so we can tune the puzzles.</li>
         </ul>
+        <p class="tour-replay"><button class="button button--quiet" type="button" id="tour-replay">Take the tour again</button></p>
         <h2 class="section-heading">Scoring</h2>
         <p>Points for a win are <b>8 minus the number of guesses</b> (7 for a first-try win, 1 for a win on the seventh), multiplied by the category's difficulty:</p>
         <table class="wikitable">
@@ -222,6 +224,24 @@
     </form>
   </dialog>
 
+  <!-- Newcomer tour: shown once per browser, replay from How to play (tour.js) -->
+  <dialog class="dialog tour" id="tour" aria-labelledby="tour-title">
+    <div class="dialog__header">
+      <h2 class="dialog__title tour__title" id="tour-title"></h2>
+      <button class="dialog__close" type="button" id="tour-close" aria-label="Skip the tour">×</button>
+    </div>
+    <p class="tour__count"></p>
+    <div class="dialog__body tour__body"></div>
+    <div class="dialog__footer tour__footer">
+      <div class="tour__dots" aria-hidden="true"></div>
+      <div>
+        <button class="button button--quiet" type="button" id="tour-skip">Skip tour</button>
+        <button class="button button--quiet" type="button" id="tour-back">Back</button>
+        <button class="button" type="button" id="tour-next">Next</button>
+      </div>
+    </div>
+  </dialog>
+
   <footer class="site-footer">
     <ul class="footer-links">
       <li><a href="https://donate.wikimedia.org/" target="_blank" rel="noopener">Donate to Wikipedia</a></li>
@@ -234,6 +254,7 @@
   </footer>
 
   <script src="game.js" type="module"></script>
+  <script src="tour.js" type="module"></script>
 
   <!-- Vercel Web Analytics (visitor counts; no cookies). Only works on the
        Vercel-hosted site after Analytics is enabled in the Vercel dashboard. -->

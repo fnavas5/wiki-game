@@ -1,0 +1,17 @@
+/* ---- Newcomer tour (tour.js) ------------------------------------------- */
+.tour { width: min(26rem, calc(100vw - 2rem)); }
+.tour .dialog__body { min-height: 13.5rem; }
+.tour .dialog__body p { margin: 0 0 0.6em; }
+.tour__count { font-size: 0.75rem; color: var(--color-subtle); margin: 0 1.5rem; }
+.tour__footer { justify-content: space-between; align-items: center; }
+.tour__footer > div { display: flex; gap: 0.5rem; }
+.tour__dots { display: flex; gap: 0.35rem; }
+.tour__dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--border-color-subtle); }
+.tour__dot.is-current { background: var(--border-color-progressive); }
+.tour-tiles { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.25rem 0 0.75rem; }
+.tour-tile { border: 1px solid var(--border-color-subtle); padding: 0.25em 0.6em; font-weight: 600; }
+.tour-tile--match { background: var(--match-bg); box-shadow: inset 3px 0 0 var(--match-border); }
+.tour-tile--close { background: var(--close-bg); box-shadow: inset 3px 0 0 var(--close-border); }
+.tour-tile--miss { background: var(--miss-bg); color: var(--color-subtle); }
+.tour-list { margin: 0 0 0.6em; padding-left: 1.2em; }
+.tour-replay { margin: 0.25rem 0 1rem; }
