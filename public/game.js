@@ -179,7 +179,17 @@ let archive = false;
 // Challenge links (?day=…&cat=…&friend=4): a friend's result on the same
 // puzzle, to compare guess counts. No server: it's all in the link.
 let challenge = null;
-const book = () => (bonus ? (store.bonus ??= {}) : archive ? (store.archive ??= {}) : store.days);
+// Extra categories (?extra=<category id>): once today's first pick is
+// finished, the other two categories can be played too. They're saved
+// separately (store.extra[category][date]). Their points add to your total
+// (like the bonus round), but only the first pick counts as the day's game
+// for wins, streaks and the daily stats.
+let extra = null;
+const book = () => (bonus ? (store.bonus ??= {})
+  : extra ? ((store.extra ??= {})[extra] ??= {})
+  : archive ? (store.archive ??= {}) : store.days);
+// Doesn't count toward points: archive games.
+const forFun = () => archive;
 const FIRST_DAY = new Date(EPOCH).toISOString().slice(0, 10);
 function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); }
 
@@ -236,7 +246,15 @@ async function init() {
   bonus = new URLSearchParams(location.search).has('bonus');
   if (bonus) maxGuesses = BONUS_GUESSES;
   const asked = new URLSearchParams(location.search).get('day');
-  if (!bonus && /^\d{4}-\d{2}-\d{2}$/.test(asked ?? '') && asked >= FIRST_DAY && asked < TODAY) {
+  // An extra category is only open once today's first pick is finished, and
+  // only for one of today's other two categories. Anything else goes back to
+  // the daily puzzle.
+  const wantExtra = new URLSearchParams(location.search).get('extra');
+  if (!bonus && wantExtra) {
+    if (otherCategories().some((c) => c.id === wantExtra)) extra = wantExtra;
+    else { location.replace('./'); return; }
+  }
+  if (!bonus && !extra && /^\d{4}-\d{2}-\d{2}$/.test(asked ?? '') && asked >= FIRST_DAY && asked < TODAY) {
     key = asked;
     // A past day already finished as the daily puzzle is shown as it was played.
     archive = !store.days[key]?.done;
@@ -253,6 +271,14 @@ async function init() {
 
   $('#built-at').textContent = new Date(data.builtAt).toLocaleDateString(undefined, { dateStyle: 'long' });
   $('#subtitle').textContent = `Puzzle #${puzzleNumber(key)} · ${dateOf(key).toLocaleDateString(undefined, { dateStyle: 'full' })}`;
+  if (extra) {
+    $('#archive-note').hidden = false;
+    $('#archive-note').replaceChildren(
+      el('b', {}, 'Extra category. '),
+      'Its points add to your total, but only your first pick each day counts for your streak. ',
+      el('a', { href: './' }, 'Back to your daily puzzle'),
+    );
+  }
   if (key !== TODAY) {
     $('#title').textContent = `Past puzzle #${puzzleNumber(key)}`;
     $('#archive-note').hidden = false;
@@ -272,7 +298,8 @@ async function init() {
       `An extra puzzle with ${BONUS_GUESSES} guesses. Its points add to your total, but it doesn't change your daily streak. `,
       el('a', { href: './' }, 'Back to the daily puzzle'));
     startCategory(bonusCategory(key).id, !day?.category);
-  } else if (day?.category) startCategory(day.category, false);
+  } else if (extra) startCategory(extra, !day?.category);
+  else if (day?.category) startCategory(day.category, false);
   else showChooser();
   // ./?tab=archive opens a tab directly (used by "Play another past puzzle").
   const wanted = new URLSearchParams(location.search).get('tab');
@@ -527,10 +554,10 @@ function renderResult(guesses) {
     return icons.join('') + (g.id === answer.id ? ' ✅' : '');
   }).join('\n');
   const headline = day.won
-    ? `You got it in ${guesses.length}!${archive ? '' : ` +${day.points} points${hintCostText()}`}`
+    ? `You got it in ${guesses.length}!${forFun() ? '' : ` +${day.points} points${hintCostText()}`}`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
-  const shareText = `Daily people puzzle #${puzzleNumber(key)}${archive ? ' (archive)' : ''} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${maxGuesses}${archive ? '' : ` · ${day.points} points`}${hintLevel() ? ` · 💡 ${hintLevel()} ${hintLevel() === 1 ? 'hint' : 'hints'}` : ''}\n${grid}\n${location.origin}`;
+  const shareText = `Daily people puzzle #${puzzleNumber(key)}${archive ? ' (archive)' : extra ? ' (extra)' : ''} · ${category.name} (×${category.multiplier})\n` +
+    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${maxGuesses}${forFun() ? '' : ` · ${day.points} points`}${hintLevel() ? ` · 💡 ${hintLevel()} ${hintLevel() === 1 ? 'hint' : 'hints'}` : ''}\n${grid}\n${location.origin}`;
 
   // Share: the phone's share sheet where there is one, otherwise copy.
   // The grid has colours only, never names, so it doesn't spoil the answer.
@@ -552,7 +579,8 @@ function renderResult(guesses) {
     funFact(),
     challengeVerdict(),
     el('pre', {}, grid),
-    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key === TODAY ? el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.') : el('a', { href: './?tab=archive' }, 'Play another past puzzle')),
+    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
@@ -560,6 +588,39 @@ function renderResult(guesses) {
       el('li', {}, el('a', { href: 'https://donate.wikimedia.org/', target: '_blank', rel: 'noopener' }, 'Donate to Wikipedia')),
       el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: () => openReport() }, 'Report a problem')),
     ),
+  );
+}
+
+// ---- Today's other categories -------------------------------------------------
+// After the first pick of the day is finished, the other two open up as extra
+// games (no points). Empty until then.
+function otherCategories() {
+  const first = store.days[TODAY];
+  if (!first?.done) return [];
+  return dailyPuzzle(data, TODAY).map((x) => x.category).filter((c) => c.id !== first.category);
+}
+function extraGame(catId) { return store.extra?.[catId]?.[TODAY]; }
+function extraLink(c) {
+  const u = new URLSearchParams({ extra: c.id });
+  // Keep a friend's challenge for that category, so the games can be compared.
+  if (challenge?.cat === c.id) { u.set('cat', c.id); u.set('friend', challenge.friend); }
+  return `./?${u}`;
+}
+function otherCategoriesBox() {
+  const others = otherCategories().filter((c) => c.id !== (extra ?? ''));
+  if (!others.length) return '';
+  return el('div', { class: 'more-categories' },
+    el('p', {}, el('b', {}, extra ? 'Today\'s other categories' : 'Want more? Try today\'s other categories'),
+      ' · points add to your total, your streak only follows your first pick'),
+    el('ul', {}, ...others.map((c) => {
+      const g = extraGame(c.id);
+      const status = !g ? '' : !g.done ? ' · in progress' : g.won ? ` · won in ${g.guesses.length}` : g.gaveUp ? ' · gave up' : ' · lost';
+      return el('li', {},
+        el('a', { href: extraLink(c) }, c.name),
+        ' ', el('span', { class: `tier tier--${c.tier}` }, cap(c.tier)),
+        el('span', { class: 'category-card__meta' }, status));
+    }),
+    extra ? el('li', {}, el('a', { href: './' }, `Back to your daily pick (${data.categories.find((c) => c.id === store.days[TODAY].category)?.name ?? 'today'})`)) : ''),
   );
 }
 
@@ -576,7 +637,10 @@ function showChallengeNote() {
       `A friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend)}. Pick ${cat.name} below to play the same puzzle and see who does better.`);
   } else if (day.category !== challenge.cat) {
     note.replaceChildren(el('b', {}, '⚔️ Challenge: '),
-      `your friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend)}, but you picked a different category, so your games can't be compared.`);
+      `your friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend)}, but you picked a different category. `,
+      key !== TODAY ? 'Your games can\'t be compared.'
+        : otherCategories().some((c) => c.id === cat.id) ? el('a', { href: extraLink(cat) }, `Play ${cat.name} too to compare`)
+        : 'Finish yours, then you can play theirs too to compare.');
   } else if (!day.done) {
     note.replaceChildren(el('b', {}, '⚔️ Challenge: '), `your friend ${friendText(challenge.friend)}. Can you beat them?`);
   } else note.hidden = true; // the result box shows the comparison
@@ -965,7 +1029,7 @@ const SAMPLE_LEADERBOARD = [
 function myStats() {
   const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
   const wins = days.filter(([, d]) => d.won);
-  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + bonusPoints();
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + extraPoints();
   let best = 0, run = 0, prev = null;
   for (const [k, d] of days) {
     const n = puzzleNumber(k);
@@ -976,7 +1040,11 @@ function myStats() {
   return { points, wins: wins.length, best };
 }
 
-function bonusPoints() { return Object.values(store.bonus ?? {}).reduce((s, d) => s + (d.points || 0), 0); }
+// Points from the bonus round and extra categories, on top of the daily picks.
+function extraPoints() {
+  const games = [...Object.values(store.bonus ?? {}), ...Object.values(store.extra ?? {}).flatMap((byDay) => Object.values(byDay))];
+  return games.reduce((s, d) => s + (d.points || 0), 0);
+}
 
 function renderLeaderboard() {
   const me = { name: 'You', ...myStats(), isMe: true };
@@ -994,7 +1062,7 @@ function renderLeaderboard() {
 function renderStats() {
   const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
   const wins = days.filter(([, d]) => d.won);
-  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + bonusPoints();
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + extraPoints();
   // Streak: consecutive puzzle numbers won, ending today or yesterday.
   let streak = 0, best = 0, run = 0, prev = null;
   for (const [k, d] of days) {
