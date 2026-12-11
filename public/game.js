@@ -10,6 +10,7 @@ const BONUS_GUESSES = 10; // the bonus round allows more guesses, so it's worth 
 const IDLE_PROMPT_MS = 90 * 1000; // ask "too hard?" after this long without a guess
 const HINT_AFTER = 3; // hint 1 (the article's first line, name hidden) unlocks after this many wrong guesses
 const HINT2_AFTER = 5; // hint 2, the last one (a blurred photo), unlocks after this many
+const HINT_COST = 1; // each hint revealed takes this much off a win's score, before the category multiplier
 const STORAGE_KEY = 'people-puzzle-v1';
 
 const $ = (sel) => document.querySelector(sel);
@@ -483,7 +484,8 @@ function renderInfobox(guesses) {
     parts.push(
       el('span', { class: 'hint-note' }, level === 0
         ? 'Hint 1 shows the first line of the person\'s Wikipedia article, with the name hidden.'
-        : 'Hint 2, the last one, shows a blurred photo.'),
+        : 'Hint 2, the last one, shows a blurred photo.',
+        ` Each hint costs ${HINT_COST * category.multiplier} ${HINT_COST * category.multiplier === 1 ? 'point' : 'points'} if you win.`),
       el('button', {
         class: `button button--quiet hint-button${ready && justGuessed && wrong === need ? ' is-flashing' : ''}`,
         type: 'button',
@@ -508,6 +510,12 @@ function renderInfoboxRows(known, values, labels, showAll) {
   );
 }
 
+// " (−4 for hints)" after a win's points, when hints lowered them.
+function hintCostText() {
+  const cost = winPoints(day.guesses.length, 0) - day.points;
+  return cost > 0 ? ` (−${cost} for ${hintLevel() === 1 ? 'the hint' : 'hints'})` : '';
+}
+
 function renderResult(guesses) {
   const box = $('#result');
   if (!day.done) { box.hidden = true; return; }
@@ -519,7 +527,7 @@ function renderResult(guesses) {
     return icons.join('') + (g.id === answer.id ? ' ✅' : '');
   }).join('\n');
   const headline = day.won
-    ? `You got it in ${guesses.length}!${archive ? '' : ` +${day.points} points`}`
+    ? `You got it in ${guesses.length}!${archive ? '' : ` +${day.points} points${hintCostText()}`}`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
   const shareText = `Daily people puzzle #${puzzleNumber(key)}${archive ? ' (archive)' : ''} · ${category.name} (×${category.multiplier})\n` +
     `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${maxGuesses}${archive ? '' : ` · ${day.points} points`}${hintLevel() ? ` · 💡 ${hintLevel()} ${hintLevel() === 1 ? 'hint' : 'hints'}` : ''}\n${grid}\n${location.origin}`;
@@ -665,6 +673,12 @@ let justGuessed = false;
 //   2. after 5 wrong guesses, the last hint: a blurred photo (it stays blurred).
 // Older saved games used day.hint = true for the photo hint; treat that as both.
 let shownLevel = 0;
+// A win scores (guesses left + 1), minus HINT_COST for each hint revealed,
+// times the category multiplier. A win is always worth at least 1 × multiplier.
+function winPoints(guessCount, hints) {
+  return Math.max(1, maxGuesses + 1 - guessCount - hints * HINT_COST) * category.multiplier;
+}
+
 function hintLevel() { return day.hints ?? (day.hint ? 2 : 0); }
 
 function revealHint() {
@@ -717,7 +731,7 @@ function makeGuess(person) {
   justGuessed = true;
   if (person.id === answer.id) {
     day.done = true; day.won = true;
-    day.points = (maxGuesses + 1 - day.guesses.length) * category.multiplier;
+    day.points = winPoints(day.guesses.length, hintLevel());
   } else if (day.guesses.length >= maxGuesses) {
     day.done = true; day.won = false; day.points = 0;
   }
