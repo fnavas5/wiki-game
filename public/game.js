@@ -281,8 +281,9 @@ function render() {
   // Guess rows, plus empty rows for the guesses still to come
   const rows = $('#guess-rows');
   rows.replaceChildren();
+  const cellsFor = guesses.map((g) => compare(g, answer, category));
   guesses.forEach((g, i) => {
-    const cells = compare(g, answer, category);
+    const cells = cellsFor[i];
     const isAnswer = g.id === answer.id;
     const tr = el('tr', { class: i === guesses.length - 1 && justGuessed ? 'is-new' : '' },
       el('td', {}, String(i + 1)),
@@ -298,10 +299,51 @@ function render() {
     rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER && !hintLevel() ? 'Hint unlocks before this guess' : i === HINT2_AFTER && guesses.length < HINT2_AFTER && hintLevel() < 2 ? 'Last hint unlocks before this guess' : '')));
   }
 
+  renderCards(guesses, cellsFor);
+
   renderInfobox(guesses);
   renderResult(guesses);
   renderQuit();
   justGuessed = false;
+}
+
+// Phones: each guess is a card of six coloured tiles, newest first. The
+// newest card is open; earlier guesses fold into one-line rows with six
+// small squares, and a tap opens or folds them.
+const CARD_LABELS = { born: 'Born', gender: 'Gender', country: 'Citizenship', occupation: 'Occupation', status: 'Status', languages: 'Languages' };
+let openCards = new Set(); // guess indexes the player has opened
+function renderCards(guesses, cellsFor) {
+  const box = $('#guess-cards');
+  if (justGuessed) openCards = new Set();
+  const newest = guesses.length - 1;
+  const cards = guesses.map((g, i) => {
+    const cells = cellsFor[i];
+    const isAnswer = g.id === answer.id;
+    const open = i === newest || openCards.has(i);
+    const toggle = () => { openCards.has(i) ? openCards.delete(i) : openCards.add(i); renderCards(guesses, cellsFor); };
+    if (!open) {
+      return el('button', { class: 'gfold', type: 'button', 'aria-expanded': 'false', onclick: toggle },
+        el('span', { class: 'gfold__num' }, `#${i + 1}`),
+        el('span', { class: 'gfold__name' }, g.name),
+        el('span', { class: 'gfold__squares', 'aria-hidden': 'true' }, COLUMNS.map((c) => el('i', { class: cells[c].state }))),
+        el('span', { class: 'gfold__chev', 'aria-hidden': 'true' }, '▾'),
+      );
+    }
+    return el('div', { class: `gcard${i === newest && justGuessed ? ' is-new' : ''}${isAnswer ? ' is-answer' : ''}` },
+      el('div', { class: 'gcard__head' },
+        el('span', { class: 'gcard__num' }, `#${i + 1}`),
+        el('a', { class: 'gcard__name', href: wikiUrl(g), target: '_blank', rel: 'noopener' }, g.name),
+        i === newest
+          ? el('span', { class: 'gcard__tag' }, isAnswer ? 'Got it!' : 'Newest')
+          : el('button', { class: 'gcard__fold', type: 'button', 'aria-expanded': 'true', onclick: toggle }, 'Fold ▴'),
+      ),
+      el('div', { class: 'gcard__desc' }, g.description),
+      el('div', { class: 'gcard__grid' }, COLUMNS.map((c) =>
+        el('div', { class: `tile ${cells[c].state}` }, el('b', {}, CARD_LABELS[c]), el('span', {}, cells[c].text)))),
+    );
+  }).reverse();
+  if (guesses.length > 1 && !day.done) cards.push(el('p', { class: 'gcards__help' }, 'Tap an earlier guess to open it.'));
+  box.replaceChildren(...cards);
 }
 
 // The mystery person's infobox fills in as facts are matched.
@@ -614,16 +656,14 @@ function makeGuess(person) {
   else showNewestGuess();
 }
 
-// On phones the guess table sits below the infobox and is wider than the
-// screen, so after a guess bring the new row into view: close the on-screen
-// keyboard, scroll the row to the middle of the screen (below the pinned
-// search box) and scroll the table back to its left edge.
+// On phones, after a guess bring the new card (always first) into view:
+// close the on-screen keyboard and scroll the card to just below the pinned
+// search box.
 function showNewestGuess() {
   if (!isSmallScreen()) return;
-  const row = $('#guess-rows tr.is-new') || $('#guess-rows tr:not(.empty):last-child');
+  const row = $('#guess-cards > :first-child');
   if (!row) return;
   $('#guess-input').blur();
-  $('.table-wrap').scrollLeft = 0;
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Scroll the page itself (not scrollIntoView, which on phones can move only
   // the zoomed "visual" viewport while the keyboard is closing), after a beat
@@ -631,8 +671,7 @@ function showNewestGuess() {
   setTimeout(() => {
     const header = $('.site-header').getBoundingClientRect().bottom;
     const box = row.getBoundingClientRect();
-    const room = window.innerHeight - header;
-    const top = window.scrollY + box.top - header - Math.max(0, (room - box.height) / 2);
+    const top = window.scrollY + box.top - header - 8;
     window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' });
   }, 150);
 }
