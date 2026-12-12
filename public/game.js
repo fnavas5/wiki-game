@@ -938,7 +938,7 @@ function setupSearch() {
       ...(items.length
         ? items.map((p, i) => el('li', { id: `sugg-${i}`, class: 'search__item', role: 'option', 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); choose(p); } },
             el('span', { class: 'search__item-name' }, p.name),
-            el('span', { class: 'search__item-desc' }, p.description),
+            el('span', { class: 'search__item-desc' }, hideDates(p.description)),
           ))
         : [el('li', { class: 'search__item search__item--empty' }, `No one called that in ${category.name.toLowerCase()}`)]),
     );
@@ -1258,8 +1258,23 @@ function setupReports() {
 function editUrl(p) { return `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(p.wiki.replaceAll(' ', '_'))}&veaction=edit`; }
 function wikiUrl(p) { return `https://en.wikipedia.org/wiki/${encodeURIComponent(p.wiki.replaceAll(' ', '_'))}`; }
 function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-// The clue should not give away the birth year: drop "(1915–1982)", "(born 1947)".
-function hideDates(s) { return s.replace(/\s*\([^)]*\d{3,4}[^)]*\)/g, '').trim(); }
+// Short descriptions must not give away years: the clue and the search
+// dropdown would otherwise show "(1915–1982)", "(born 1947)" or "from 1901 to
+// 1909", and the year arrows make those a shortcut to the answer.
+const ERA = String.raw`(?:\s*(?:BCE|BC|CE|AD)\b)?`;
+const YEAR_PHRASE = new RegExp(String.raw`,?\s*\b(?:from|since|in|until|between|during|c\.|circa|born|died|active)\s+(?:c\.\s*|AD\s+)?\d{1,4}` + ERA + String.raw`(?:\s*(?:to|and|[-–−])\s*\d{1,4}` + ERA + ')?', 'gi');
+const YEAR_RANGE = new RegExp(String.raw`\s*\b\d{3,4}` + ERA + String.raw`\s*[-–−]\s*\d{2,4}` + ERA, 'g');
+function hideDates(s) {
+  return (s ?? '')
+    .replace(/\s*\([^)]*\d[^)]*\)/g, '') // (1858–1919), (born 1947), (2017–2021; since 2025)
+    .replace(YEAR_PHRASE, '')               // from 1901 to 1909, since 2022, from 51 to 30 BCE
+    .replace(YEAR_RANGE, '')                // 1913–1921
+    .replace(/(^|\s)\d{3,4}s?(?=[\s,]|$)/g, '$1') // a bare year or decade
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+,/g, ',')
+    .replace(/(?:[,;\s]|\s(?:and|or))+$/, '')
+    .trim();
+}
 
 init().catch((err) => {
   console.error(err);
