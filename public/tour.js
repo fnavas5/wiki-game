@@ -44,7 +44,19 @@ const STEPS = [
   },
   {
     title: 'Stuck?',
-    body: `<p class="tour-where"><b>Hints</b> are in the Mystery person box, under the photo. The first unlocks after 3 guesses, the second after 5. Each one costs a point if you win.</p>
+    // Phones show the hint button beside quit, above the guesses; desktop keeps it in the infobox.
+    get body() {
+      const phone = window.matchMedia('(max-width: 720px)').matches;
+      const hintText = 'The first unlocks after 3 guesses, the second after 5. Each one costs a point if you win.';
+      return phone
+        ? `<p class="tour-where"><b>Hints</b> and <b>Quit</b> are just under the intro, above your guesses. ${hintText} Quit shows you the answer.</p>
+           <div class="tour-mock tour-mock--wrap" aria-hidden="true">
+             <span class="tour-mock__button tour-spot">💡 Reveal hint 1 (−1 pt)</span>
+             <span class="tour-mock__button tour-spot">This is too hard. I quit</span>
+           </div>
+           <p class="tour-where">A revealed hint shows up in the Mystery person box, below your guesses.</p>
+           <p>You can replay this tour any time from <b>How to play</b>.</p>`
+        : `<p class="tour-where"><b>Hints</b> are in the Mystery person box, under the photo. ${hintText}</p>
            <div class="tour-mock tour-mock--infobox" aria-hidden="true">
              <span class="tour-mock__title">Mystery person</span>
              <span class="tour-mock__photo"></span>
@@ -54,7 +66,8 @@ const STEPS = [
            <div class="tour-mock" aria-hidden="true">
              <span class="tour-mock__button tour-spot">This is too hard. I quit</span>
            </div>
-           <p>You can replay this tour any time from <b>How to play</b>.</p>`,
+           <p>You can replay this tour any time from <b>How to play</b>.</p>`;
+    },
   },
 ];
 
