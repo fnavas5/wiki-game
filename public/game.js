@@ -292,6 +292,7 @@ async function init() {
     );
   }
 
+  awardBadges(); // badges already earned by games saved before badges existed
   setupTabs();
   setupSearch();
   setupReports();
@@ -598,6 +599,7 @@ function renderResult(guesses) {
     el('p', { class: 'result__read' }, el('a', { class: 'button read-button', href: wikiUrl(answer), target: '_blank', rel: 'noopener' }, `📖 Read the article about ${answer.name}`)),
     funFact(),
     challengeVerdict(),
+    newBadgesBox(),
     el('pre', {}, grid),
     el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
@@ -823,6 +825,7 @@ function makeGuess(person) {
     day.done = true; day.won = false; day.points = 0;
   }
   save();
+  if (day.done && !forFun()) newBadges = awardBadges();
   render();
   if (day.done) $('#result').scrollIntoView({ behavior: 'smooth', block: 'center' });
   else showNewestGuess();
@@ -1112,6 +1115,7 @@ function renderStats() {
   ];
   $('#stats-table tbody').replaceChildren(...rows.map(([k, v]) => el('tr', {}, el('th', { scope: 'row', style: 'text-align:left' }, k), el('td', {}, String(v)))));
   renderDistribution(days);
+  renderBadges();
 }
 
 // Guess distribution: how many wins took 1, 2, ... 7 guesses, plus losses.
@@ -1141,6 +1145,119 @@ function renderDistribution(days) {
           )))
       : el('p', {}, 'Play a puzzle to see how many guesses your wins take.'),
   );
+}
+
+// ---- Achievement badges ----------------------------------------------------------
+// Badges are worked out from the games saved in this browser (no server, no
+// login). Once earned, a badge is kept in store.badges ({ id: date earned })
+// even if the data changes later, for example a category's difficulty moving.
+// Daily picks, extra categories and bonus rounds count; past-puzzle (archive)
+// games don't, like for points. Streaks follow the daily first pick only.
+const BADGES = [
+  { id: 'first-win', icon: '🎉', name: 'First win', desc: 'Win your first puzzle.' },
+  { id: 'quick', icon: '⚡', name: 'Quick thinker', desc: 'Win in 3 guesses or fewer.' },
+  { id: 'bullseye', icon: '🎯', name: 'Bullseye', desc: 'Get the mystery person on your first guess.' },
+  { id: 'no-hints', icon: '🧠', name: 'No help needed', desc: 'Win without revealing a hint.' },
+  { id: 'hard', icon: '⛰️', name: 'Deep cut', desc: 'Win a Hard category.' },
+  { id: 'full-set', icon: '🗂️', name: 'Full set', desc: 'Finish all three of a day\'s categories.' },
+  { id: 'bonus', icon: '🎁', name: 'Bonus hunter', desc: 'Win a bonus round.' },
+  { id: 'weekend', icon: '🌙', name: 'Weekend warrior', desc: 'Win a Weekend challenge.' },
+  { id: 'streak-3', icon: '🔥', name: 'On a roll', desc: 'Win 3 days in a row.' },
+  { id: 'streak-7', icon: '📅', name: 'Full week', desc: 'Win 7 days in a row.' },
+  { id: 'streak-30', icon: '🏆', name: 'Regular', desc: 'Win 30 days in a row.' },
+  { id: 'points-100', icon: '💯', name: 'Century', desc: 'Reach 100 points in total.' },
+];
+
+// Difficulty of a saved game's category ("bonus-science" is the Thinkers'
+// Thursday bonus round, so it takes the Scientists category's tier).
+function tierOf(categoryId) {
+  if (categoryId === 'bonus-weekend') return 'hard';
+  const id = String(categoryId ?? '').replace(/^bonus-/, '');
+  return data.categories.find((c) => c.id === id)?.tier;
+}
+
+// Every finished game that counts for badges, with which book it came from.
+function badgeGames() {
+  const daily = Object.entries(store.days).map(([k, d]) => ({ k, d, kind: 'daily' }));
+  const extras = Object.values(store.extra ?? {}).flatMap((byDay) => Object.entries(byDay).map(([k, d]) => ({ k, d, kind: 'extra' })));
+  const bonuses = Object.entries(store.bonus ?? {}).map(([k, d]) => ({ k, d, kind: 'bonus' }));
+  return [...daily, ...extras, ...bonuses].filter(({ d }) => d?.done);
+}
+
+// Which badges the games saved so far have earned.
+function badgesMet() {
+  const games = badgeGames();
+  const wins = games.filter(({ d }) => d.won);
+  const met = new Set();
+  if (wins.length) met.add('first-win');
+  if (wins.some(({ d }) => d.guesses.length <= 3)) met.add('quick');
+  if (wins.some(({ d }) => d.guesses.length === 1)) met.add('bullseye');
+  if (wins.some(({ d }) => !(d.hints ?? (d.hint ? 2 : 0)))) met.add('no-hints');
+  if (wins.some(({ d }) => tierOf(d.category) === 'hard')) met.add('hard');
+  if (wins.some(({ kind }) => kind === 'bonus')) met.add('bonus');
+  if (wins.some(({ kind, d }) => kind === 'bonus' && d.category === 'bonus-weekend')) met.add('weekend');
+  // Full set: the day's first pick plus both other categories, all finished.
+  for (const [k, d] of Object.entries(store.days)) {
+    if (!d.done) continue;
+    const others = Object.values(store.extra ?? {}).filter((byDay) => byDay[k]?.done).length;
+    if (others >= 2) { met.add('full-set'); break; }
+  }
+  const { best, points } = myStats();
+  if (best >= 3) met.add('streak-3');
+  if (best >= 7) met.add('streak-7');
+  if (best >= 30) met.add('streak-30');
+  if (points >= 100) met.add('points-100');
+  return met;
+}
+
+// Saves any badges earned since last time and returns the new ones.
+function awardBadges() {
+  const earned = (store.badges ??= {});
+  const met = badgesMet();
+  const fresh = BADGES.filter((b) => !earned[b.id] && met.has(b.id));
+  for (const b of fresh) earned[b.id] = TODAY;
+  if (fresh.length) save();
+  return fresh;
+}
+
+function badgeTile(b, earnedOn) {
+  const when = earnedOn && dateOf(earnedOn).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  return el('li', { class: `badge${earnedOn ? ' is-earned' : ''}` },
+    el('span', { class: 'badge__icon', 'aria-hidden': 'true' }, earnedOn ? b.icon : '🔒'),
+    el('span', { class: 'badge__text' },
+      el('b', { class: 'badge__name' }, b.name),
+      el('span', { class: 'badge__desc' }, b.desc),
+      earnedOn ? el('span', { class: 'badge__when' }, `Earned ${when}`) : el('span', { class: 'visually-hidden' }, 'Not earned yet'),
+    ),
+  );
+}
+
+function renderBadges() {
+  const earned = store.badges ?? {};
+  const count = BADGES.filter((b) => earned[b.id]).length;
+  // Earned badges first (newest first), then the ones still to get.
+  const list = [...BADGES].sort((a, b) => (earned[b.id] ?? '').localeCompare(earned[a.id] ?? ''));
+  $('#badges').replaceChildren(
+    el('h2', { class: 'section-heading' }, 'Badges'),
+    el('p', { class: 'badges__count' }, `${count} of ${BADGES.length} earned. Past puzzles don't count toward badges.`),
+    el('ul', { class: 'badges' }, list.map((b) => badgeTile(b, earned[b.id]))),
+  );
+}
+
+// Badges this game just earned, shown in the result box until the page reloads.
+let newBadges = [];
+function newBadgesBox() {
+  if (!newBadges.length) return '';
+  const earned = store.badges ?? {};
+  return el('div', { class: 'new-badges', role: 'status' },
+    el('p', { class: 'new-badges__title' }, newBadges.length === 1 ? '🏅 New badge!' : `🏅 ${newBadges.length} new badges!`),
+    el('ul', { class: 'badges badges--compact' }, newBadges.map((b) => badgeTile(b, earned[b.id]))),
+    el('button', { class: 'linklike', type: 'button', onclick: showBadges }, 'See all your badges'),
+  );
+}
+function showBadges() {
+  document.querySelector('.tab[data-tab="stats"]')?.click();
+  $('#badges').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // ---- Problem reports ----------------------------------------------------------
@@ -1204,6 +1321,7 @@ function giveUp() {
   clearTimeout(quitArmTimer); clearTimeout(idleTimer);
   day.done = true; day.won = false; day.gaveUp = true; day.points = 0;
   save();
+  if (!forFun()) newBadges = awardBadges();
   render();
   $('#result').scrollIntoView({ behavior: 'smooth', block: 'center' });
   openReport({ kind: 'too-hard', message: 'This was too hard.' });

@@ -493,3 +493,53 @@ a.category-card:hover { text-decoration: none; }
 .tldr { background: #eaf3ff; border-left: 4px solid #36c; border-radius: var(--border-radius-base); padding: 0.6em 0.9em; margin: 0.25rem 0 1rem; font-size: 0.9375rem; }
 .tldr p { margin: 0; }
 .tldr .tldr__label { font-weight: bold; font-size: 0.75rem; letter-spacing: 0.06em; color: #36c; margin-bottom: 0.2em; }
+
+/* ---- Achievement badges (Your stats tab, and the result box) ------------- */
+.badges__count { color: var(--color-subtle); font-size: 0.875rem; margin: 0 0 0.5rem; }
+.badges {
+  list-style: none; margin: 0 0 1rem; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.5rem;
+}
+.badge {
+  display: flex; align-items: flex-start; gap: 0.6rem; margin: 0;
+  padding: 0.55rem 0.65rem; border: 1px dashed var(--border-color-subtle);
+  border-radius: var(--border-radius-base); background: var(--background-color-neutral-subtle);
+  color: var(--color-subtle);
+}
+.badge.is-earned {
+  border: 1px solid var(--border-color-warning); background: var(--background-color-warning-subtle);
+  color: var(--color-base);
+}
+.badge__icon {
+  flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem;
+  font-size: 1.3rem; line-height: 1; border-radius: 50%;
+  background: var(--background-color-neutral); filter: grayscale(1); opacity: 0.6;
+}
+.badge.is-earned .badge__icon { background: #fff; box-shadow: 0 0 0 2px #fc3; filter: none; opacity: 1; }
+.badge__text { display: flex; flex-direction: column; min-width: 0; }
+.badge__name { font-size: 0.9375rem; }
+.badge__desc { font-size: 0.8125rem; line-height: 1.35; }
+.badge__when { font-size: 0.75rem; color: var(--color-warning); margin-top: 0.15rem; }
+
+.new-badges {
+  margin: 0.5rem 0 0.75rem; padding: 0.6rem 0.75rem;
+  background: var(--background-color-base); border: 1px solid #fc3; border-radius: var(--border-radius-base);
+  animation: badge-pop 0.5s ease-out;
+}
+.new-badges__title { margin: 0 0 0.4rem; font-weight: bold; }
+.new-badges .badges { margin-bottom: 0.4rem; }
+.badges--compact .badge__when { display: none; }
+@keyframes badge-pop { from { transform: scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .new-badges { animation: none; } }
+
+@media (max-width: 720px) {
+  .badges { grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+  .badge { flex-direction: column; align-items: center; text-align: center; gap: 0.3rem; padding: 0.6rem 0.4rem; }
+  .badge__text { align-items: center; }
+  /* In the result box: icon and name only, two to a row, so a win that earns
+     several badges doesn't push the rest of the result far down. */
+  .badges--compact .badge { flex-direction: row; text-align: left; align-items: center; padding: 0.4rem 0.5rem; }
+  .badges--compact .badge__text { align-items: flex-start; }
+  .badges--compact .badge__desc { display: none; }
+  .badges--compact .badge__icon { width: 2rem; height: 2rem; font-size: 1.1rem; }
+}
