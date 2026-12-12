@@ -1,151 +1,241 @@
-// Categories for the prototype. Each category is a group of Wikidata
-// occupations (P106). A person belongs to a category if they have at least
-// one of these occupations. Find more QIDs at https://www.wikidata.org
+// The game's categories. Each category is a group of Wikidata occupations
+// (P106): a person is a candidate for a category if they have at least one of
+// them. Find more QIDs at https://www.wikidata.org
 //
-// keywords: words in a person's Wikidata description that point to this
-// category. They decide which category a person with many occupations goes in.
+// Fields:
+//   id, name     how the game and the data refer to it.
+//   family       pop, sport, power, knowledge or people. The daily three
+//                avoid two categories from the same family when they can.
+//   occupations  Wikidata occupation QID -> its English label.
+//   keywords     words in a person's Wikidata description that point here.
+//                They decide the ONE main category of a person with several
+//                careers (see build-people.mjs).
+//   genres       (music only) words in a person's music genres that point here.
+//   includes     (broad categories) narrower categories whose people are also
+//                in this one: everyone in Pop singers is also in Musicians.
+//   minSitelinks (optional) first cut: articles in at least this many
+//                languages. Default MIN_SITELINKS in build-people.mjs (40).
+//                Lower for categories famous mostly in English.
 //
 // The difficulty tier of each category is NOT set here: the build script
 // works it out from how popular the people in it are.
 export const CATEGORIES = [
+  // ---- Pop culture ----------------------------------------------------------
   {
-    id: "leaders",
-    keywords: [
-      "politician",
-      "president",
-      "prime",
-      "minister",
-      "king",
-      "queen",
-      "emperor",
-      "empress",
-      "monarch",
-      "chancellor",
-      "statesman",
-      "stateswoman",
-      "leader",
-      "dictator",
-      "general",
-      "pharaoh",
-      "pope",
-      "sultan",
-      "tsar",
-      "revolutionary",
-      "diplomat",
-      "governor",
-      "senator",
-      "minister",
-      "activist",
-    ],
-    name: "Politicians and leaders",
-    occupations: {
-      Q82955: "politician",
-      Q116: "monarch",
-      Q372436: "statesperson",
-      Q189290: "military officer",
-      Q193391: "diplomat",
-    },
+    id: "movies",
+    name: "Movie stars",
+    family: "pop",
+    occupations: { Q33999: "actor", Q10800557: "film actor" },
+    keywords: ["actor", "actress", "film star", "movie star"],
   },
   {
-    id: "screen",
-    keywords: [
-      "actor",
-      "actress",
-      "film",
-      "director",
-      "filmmaker",
-      "comedian",
-      "producer",
-      "screenwriter",
-      "television",
-      "presenter",
-    ],
-    name: "Actors and filmmakers",
+    id: "tv",
+    name: "TV and reality stars",
+    family: "pop",
+    minSitelinks: 25,
     occupations: {
-      Q33999: "actor",
-      Q10800557: "film actor",
       Q10798782: "television actor",
-      Q2526255: "film director",
-      Q3282637: "film producer",
+      Q947873: "television presenter",
+      Q44508716: "television personality",
+      Q27658988: "reality television participant",
+      Q18668527: "talk show host",
+      Q22662561: "game show host",
+      Q3499072: "chef",
     },
+    keywords: [
+      "television presenter", "presenter", "television host", "talk show host",
+      "host", "media personality", "television personality", "reality television",
+      "reality", "chef", "broadcaster", "television actor", "television actress",
+    ],
   },
   {
-    id: "music",
-    keywords: [
-      "singer",
-      "musician",
-      "rapper",
-      "composer",
-      "songwriter",
-      "singer-songwriter",
-      "guitarist",
-      "pianist",
-      "band",
-      "drummer",
-      "conductor",
-      "dj",
-    ],
-    name: "Musicians and singers",
+    id: "musicians",
+    name: "Musicians (all)",
+    family: "pop",
+    includes: ["pop", "rap", "rock"],
+    occupations: {
+      Q639669: "musician",
+      Q15981151: "jazz musician",
+      Q130857: "disc jockey",
+      Q183945: "record producer",
+    },
+    keywords: ["musician", "jazz", "trumpeter", "saxophonist", "dj", "disc jockey", "record producer", "reggae"],
+  },
+  {
+    id: "pop",
+    name: "Pop singers",
+    family: "pop",
     occupations: {
       Q177220: "singer",
-      Q639669: "musician",
-      Q36834: "composer",
-      Q2252262: "rapper",
-      Q753110: "songwriter",
       Q488205: "singer-songwriter",
+      Q60723829: "pop singer",
+      Q66763708: "country singer",
     },
+    keywords: ["singer", "singer-songwriter", "pop", "r&b", "country", "k-pop", "latin", "songwriter", "vocalist"],
+    genres: ["pop", "r&b", "rhythm and blues", "soul", "country", "latin", "reggaeton", "k-pop", "disco", "dance", "teen"],
   },
   {
-    id: "sport",
+    id: "rap",
+    name: "Rappers",
+    family: "pop",
+    occupations: { Q2252262: "rapper" },
+    keywords: ["rapper", "hip hop", "hip-hop", "mc"],
+    genres: ["hip hop", "hip-hop", "rap", "trap", "drill", "grime"],
+  },
+  {
+    id: "rock",
+    name: "Rock and band musicians",
+    family: "pop",
+    occupations: {
+      Q855091: "guitarist",
+      Q386854: "drummer",
+      Q584301: "bassist",
+      Q12374149: "rock musician",
+    },
+    keywords: ["rock", "guitarist", "drummer", "bassist", "band", "frontman", "metal", "punk"],
+    genres: ["rock", "metal", "punk", "grunge", "new wave", "britpop", "indie"],
+  },
+  {
+    id: "comedy",
+    name: "Comedians",
+    family: "pop",
+    minSitelinks: 30,
+    occupations: { Q245068: "comedian", Q18545066: "stand-up comedian" },
+    keywords: ["comedian", "comic", "stand-up", "comedienne"],
+  },
+  {
+    id: "internet",
+    name: "Internet stars",
+    family: "pop",
+    minSitelinks: 15,
+    occupations: {
+      Q17125263: "YouTuber",
+      Q57414145: "online streamer",
+      Q15077007: "podcaster",
+      Q2906862: "influencer",
+    },
+    keywords: ["youtuber", "streamer", "influencer", "podcaster", "internet personality", "content creator", "twitch"],
+  },
+  {
+    id: "directors",
+    name: "Film directors",
+    family: "pop",
+    occupations: { Q2526255: "film director" },
+    keywords: ["director", "filmmaker"],
+  },
+  // ---- Sport ------------------------------------------------------------------
+  {
+    id: "sports",
+    name: "Sports (all)",
+    family: "sport",
+    includes: ["football", "us-sports"],
+    minSitelinks: 25,
+    occupations: {
+      Q10833314: "tennis player",
+      Q378622: "racing driver",
+      Q10841764: "Formula One driver",
+      Q11338576: "boxer",
+      Q11303721: "golfer",
+      Q11513337: "athletics competitor",
+      Q10843402: "swimmer",
+      Q11607585: "mixed martial arts fighter",
+      Q2309784: "sport cyclist",
+      Q13474373: "professional wrestler",
+      Q12299841: "cricketer",
+      Q16947675: "gymnast",
+      Q13219587: "figure skater",
+      Q10873124: "chess player",
+    },
     keywords: [
-      "footballer",
-      "football",
-      "player",
-      "basketball",
-      "tennis",
-      "athlete",
-      "sprinter",
-      "racing",
-      "driver",
-      "boxer",
-      "baseball",
-      "cricketer",
-      "golfer",
-      "swimmer",
-      "skier",
-      "cyclist",
+      "tennis", "racing driver", "driver", "formula one", "boxer", "golfer", "sprinter",
+      "athlete", "runner", "swimmer", "cyclist", "wrestler", "fighter", "cricketer",
+      "gymnast", "skater", "chess", "olympic", "skier", "martial-artist", "kickboxer",
     ],
-    name: "Athletes",
+  },
+  {
+    id: "football",
+    name: "Footballers",
+    family: "sport",
     occupations: {
       Q937857: "association football player",
-      Q3665646: "basketball player",
-      Q10833314: "tennis player",
-      Q11513337: "athletics competitor",
-      Q378622: "racing driver",
-      Q11338576: "boxer",
-      Q10871364: "baseball player",
-      Q13141064: "badminton player",
-      Q12299841: "cricketer",
+      Q628099: "association football coach",
     },
+    keywords: ["footballer", "association football", "football manager", "soccer", "football player", "football coach"],
   },
   {
-    id: "science",
+    id: "us-sports",
+    name: "US sports stars",
+    family: "sport",
+    minSitelinks: 20,
+    occupations: {
+      Q3665646: "basketball player",
+      Q19204627: "American football player",
+      Q10871364: "baseball player",
+      Q11774891: "ice hockey player",
+    },
+    keywords: ["basketball", "american football", "quarterback", "baseball", "pitcher", "ice hockey", "nfl", "nba", "wnba", "mlb", "nhl"],
+  },
+  // ---- Power ------------------------------------------------------------------
+  // (New ids, not the old "leaders", "music" and "science": the old categories
+// stay in the data as retired ones, so days already scheduled keep their
+// meaning.)
+// World leaders and Rulers of history share politicians: build-people.mjs
+  // sends anyone born before 1870 or dead before 1945 to Rulers of history,
+  // and monarchs of any era too.
+  {
+    id: "world-leaders",
+    name: "World leaders",
+    family: "power",
+    occupations: {
+      Q82955: "politician",
+      Q372436: "statesperson",
+      Q193391: "diplomat",
+    },
     keywords: [
-      "physicist",
-      "chemist",
-      "mathematician",
-      "scientist",
-      "inventor",
-      "biologist",
-      "astronomer",
-      "physician",
-      "engineer",
-      "naturalist",
-      "economist",
-      "psychologist",
-      "astronaut",
+      "politician", "president", "prime minister", "foreign minister", "minister of", "chancellor",
+      "statesman", "stateswoman", "senator", "governor", "diplomat", "premier", "leader",
+      "secretary-general", "secretary of", "mayor", "chairman", "revolutionary", "head of state",
+      "speaker of", "member of parliament", "congressman", "congresswoman", "representative",
     ],
+  },
+  {
+    id: "rulers",
+    name: "Rulers of history",
+    family: "power",
+    occupations: {
+      Q116: "monarch",
+      Q1097498: "ruler",
+      Q37110: "pharaoh",
+      Q1402561: "military leader",
+      Q189290: "military officer",
+    },
+    keywords: [
+      "king", "queen", "emperor", "empress", "monarch", "pharaoh", "sultan", "tsar", "czar",
+      "ruler", "shah", "caliph", "dynasty", "general", "dictator", "conqueror", "khan",
+    ],
+  },
+  {
+    id: "business",
+    name: "Business and tech",
+    family: "power",
+    occupations: {
+      Q131524: "entrepreneur",
+      Q43845: "businessperson",
+      Q911554: "business magnate",
+      Q2961975: "business executive",
+      Q484876: "chief executive officer",
+      Q557880: "investor",
+    },
+    keywords: [
+      "business", "businessman", "businesswoman", "entrepreneur", "magnate", "investor",
+      "co-founder", "executive", "ceo", "billionaire", "industrialist", "tycoon",
+    ],
+  },
+  // ---- Knowledge --------------------------------------------------------------
+  {
+    id: "scientists",
     name: "Scientists and inventors",
+    family: "knowledge",
     occupations: {
       Q169470: "physicist",
       Q593644: "chemist",
@@ -155,32 +245,104 @@ export const CATEGORIES = [
       Q11063: "astronomer",
       Q39631: "physician",
       Q82594: "computer scientist",
+      Q752129: "astrophysicist",
     },
+    keywords: [
+      "physicist", "chemist", "mathematician", "scientist", "inventor", "biologist",
+      "astronomer", "physician", "engineer", "naturalist", "psychologist", "geneticist",
+      "astrophysicist", "cosmologist", "neurologist", "physiologist",
+    ],
   },
   {
-    id: "arts",
-    keywords: [
-      "writer",
-      "novelist",
-      "poet",
-      "author",
-      "playwright",
-      "painter",
-      "artist",
-      "sculptor",
-      "philosopher",
-      "architect",
-      "essayist",
-    ],
-    name: "Writers and artists",
+    id: "writers",
+    name: "Writers and poets",
+    family: "knowledge",
     occupations: {
       Q36180: "writer",
       Q49757: "poet",
       Q6625963: "novelist",
+      Q214917: "playwright",
+    },
+    keywords: ["writer", "novelist", "poet", "author", "playwright", "essayist", "dramatist"],
+  },
+  {
+    id: "artists",
+    name: "Artists and composers",
+    family: "knowledge",
+    occupations: {
       Q1028181: "painter",
       Q1281618: "sculptor",
-      Q4964182: "philosopher",
       Q42973: "architect",
+      Q36834: "composer",
     },
+    keywords: ["painter", "sculptor", "artist", "architect", "composer", "printmaker"],
+  },
+  {
+    id: "thinkers",
+    name: "Philosophers and thinkers",
+    family: "knowledge",
+    occupations: {
+      Q4964182: "philosopher",
+      Q188094: "economist",
+      Q1234713: "theologian",
+    },
+    keywords: ["philosopher", "economist", "theologian", "thinker", "theorist", "sociologist", "linguist"],
+  },
+  {
+    id: "explorers",
+    name: "Explorers and astronauts",
+    family: "knowledge",
+    occupations: {
+      Q11900058: "explorer",
+      Q11631: "astronaut",
+      Q9149093: "mountaineer",
+    },
+    keywords: ["explorer", "astronaut", "cosmonaut", "navigator", "mountaineer", "aviator", "aviatrix"],
+  },
+  // ---- Catch-all --------------------------------------------------------------
+  // Famous people whose fame doesn't come from a job: first ladies, royals who
+  // never reigned, activists, famous criminals.
+  {
+    id: "figures",
+    name: "Figures in history",
+    family: "people",
+    occupations: {
+      Q512314: "socialite",
+      Q5784340: "consort",
+      Q2478141: "aristocrat",
+      Q11573099: "royalty",
+      Q15253558: "activist",
+      Q2159907: "criminal",
+      Q484188: "serial killer",
+      Q931260: "murderer",
+      Q4610556: "model",
+      Q211236: "celebrity",
+    },
+    keywords: [
+      "first lady", "wife", "consort", "princess", "prince", "duchess", "duke", "activist",
+      "socialite", "diarist", "murderer", "criminal", "killer", "model", "heir", "heiress",
+      "royal", "gangster", "outlaw", "terrorist", "victim", "pope", "cardinal", "archbishop",
+      "bishop", "saint", "nun", "missionary", "preacher", "militant", "con-artist", "photographer",
+    ],
   },
 ];
+
+// People whose main category the rules get wrong: Wikidata ID -> category id.
+// "none" leaves someone out of every category (religious founders, whose
+// facts are disputed and who some players would find it offensive to guess).
+export const CATEGORY_FIXES = {
+  Q317521: "business", // Elon Musk (Wikidata also lists politician)
+  Q5284: "business", // Bill Gates
+  Q312556: "business", // Jeff Bezos
+  Q36215: "business", // Mark Zuckerberg
+  Q19837: "business", // Steve Jobs
+  Q5816: "world-leaders", // Mao Zedong
+  Q9682: "rulers", // Elizabeth II
+  Q43274: "rulers", // Charles III
+  Q39444: "football", // Ronaldinho (his description has a typo)
+  Q8027: "figures", // Martin Luther King Jr.
+  Q302: "none", // Jesus
+  Q9458: "none", // Muhammad
+  Q9441: "none", // Gautama Buddha
+  Q9077: "none", // Moses
+};
