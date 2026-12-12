@@ -40,9 +40,14 @@ function load() {
 function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
 
 // ---- Comparing a guess with the answer --------------------------------------
+// The job a person is best known for now (scripts/known-for.mjs works it out
+// from their Wikidata description: José Mourinho is a football manager, not a
+// player). People without one fall back to the category's own job list.
 function mainOccupation(person, category) {
-  return category.mainOccupations.find((o) => person.occupations.includes(o)) ?? person.occupations[0];
+  return person.known?.[0] ?? category.mainOccupations.find((o) => person.occupations.includes(o)) ?? person.occupations[0];
 }
+// The jobs that count as someone's main work for a green occupation tile.
+function mainJobs(person) { return person.known ?? person.occupations; }
 function lifeStatus(p) { return p.died == null ? 'Living' : `Died ${formatYear(p.died)}`; }
 function formatYear(y) { return y < 0 ? `${-y} BC` : String(y); }
 // Phones and narrow windows (matches the 720px breakpoint in style.css)
@@ -141,10 +146,12 @@ function compare(guess, answer, category) {
   const occ = mainOccupation(guess, category);
   cells.occupation = {
     text: occ,
-    state: answer.occupations.includes(occ)
+    state: mainJobs(answer).includes(occ)
       ? 'match'
       : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
-    why: `Related work: the mystery person isn't a ${occ}, but shares another of ${guess.name}'s occupations.`,
+    why: answer.occupations.includes(occ)
+      ? `Related work: the mystery person has also worked as a ${occ}, but it isn't what they're best known for.`
+      : `Related work: the mystery person isn't a ${occ}, but shares another of ${guess.name}'s occupations.`,
   };
   // Living or dead
   const sameStatus = (guess.died == null) === (answer.died == null);
