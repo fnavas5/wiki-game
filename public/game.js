@@ -602,6 +602,7 @@ function renderResult(guesses) {
     newBadgesBox(),
     el('pre', {}, grid),
     el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    easyOffer(),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
     el('ul', { class: 'result__links' },
@@ -629,7 +630,9 @@ function extraLink(c) {
   return `./?${u}`;
 }
 function otherCategoriesBox() {
-  const others = otherCategories().filter((c) => c.id !== (extra ?? ''));
+  // The Easy category offered after a loss is shown on its own above, not here too.
+  const offered = easyOfferCategory()?.id;
+  const others = otherCategories().filter((c) => c.id !== (extra ?? '') && c.id !== offered);
   if (!others.length) return '';
   const first = data.categories.find((c) => c.id === store.days[TODAY].category);
   // The same boxes as the first screen. Each opens that category as an extra game.
@@ -646,6 +649,27 @@ function otherCategoriesBox() {
         el('span', { class: 'category-card__meta' }, status));
     })),
     extra && first ? el('p', { class: 'more-categories__back' }, el('a', { href: './' }, `Back to your daily pick (${first.name})`)) : '',
+  );
+}
+
+// Easy mode: after quitting or running out of guesses on today's Medium or
+// Hard category, offer today's Easy category straight away (if it hasn't been
+// played yet), so the day doesn't end on a loss. The lost game still counts as
+// a loss; an Easy win scores at ×1 like any Easy game.
+function easyOfferCategory() {
+  if (bonus || key !== TODAY || !day?.done || day.won || category.tier === 'easy') return null;
+  return otherCategories().find((c) => c.tier === 'easy' && c.id !== category.id && !extraGame(c.id)) ?? null;
+}
+function easyOffer() {
+  const easy = easyOfferCategory();
+  if (!easy) return '';
+  return el('div', { class: 'easy-offer' },
+    el('h3', { class: 'easy-offer__title' }, 'Try an easy one instead?'),
+    el('p', { class: 'category-card__meta' }, `${category.name} was a tough one. Today's Easy category is a good way to end the day on a win. Its points add to your total.`),
+    el('a', { class: 'category-card', href: extraLink(easy) },
+      el('span', { class: 'category-card__name' }, easy.name),
+      el('span', {}, el('span', { class: 'tier tier--easy' }, `Easy · ×${easy.multiplier} points`)),
+      el('span', { class: 'category-card__meta' }, `${easy.people.length} possible people`)),
   );
 }
 
