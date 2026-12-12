@@ -22,6 +22,7 @@
 import { writeFile, readFile, mkdir } from "node:fs/promises";
 import { CATEGORIES } from "./categories.mjs";
 import { addSchedule } from "./schedule.mjs";
+import { addKnownFor } from "./known-for.mjs";
 import {
   keepGender,
   orderGenders,
@@ -515,6 +516,8 @@ async function main() {
   out.countryContinents = Object.fromEntries(
     Object.entries(raw.countryContinents ?? {}).filter(([name]) => usedCountries.has(name)),
   );
+  // What each person is best known for now (the job the game shows).
+  addKnownFor(out);
   // Keep the day-by-day answer schedule from the previous data, so this
   // refresh can't change any day that is already scheduled.
   const previous = await readFile(OUT, "utf8").then(JSON.parse).catch(() => null);
