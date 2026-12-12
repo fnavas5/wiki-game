@@ -37,15 +37,19 @@ export function shuffle(list, rand) {
   return a;
 }
 
-// Three categories per day, aiming for one of each difficulty.
+// Three categories per day, aiming for one of each difficulty, from three
+// different families (so a day isn't all sport, and Musicians never appears
+// beside Pop singers). Retired categories are never picked.
 export function pickCategories(categories, key) {
   const rand = rng(`cats:${key}`);
-  const mixed = shuffle(categories, rand);
+  const mixed = shuffle(categories.filter((c) => !c.retired), rand);
   const picks = [];
+  const fresh = (x) => !picks.includes(x) && !picks.some((p) => p.family && p.family === x.family);
   for (const tier of ['easy', 'medium', 'hard']) {
-    const c = mixed.find((x) => x.tier === tier && !picks.includes(x));
+    const c = mixed.find((x) => x.tier === tier && fresh(x)) ?? mixed.find((x) => x.tier === tier && !picks.includes(x));
     if (c) picks.push(c);
   }
+  for (const c of mixed) if (picks.length < 3 && fresh(c)) picks.push(c);
   for (const c of mixed) if (picks.length < 3 && !picks.includes(c)) picks.push(c);
   const order = { easy: 0, medium: 1, hard: 2 };
   return picks.sort((a, b) => order[a.tier] - order[b.tier]);

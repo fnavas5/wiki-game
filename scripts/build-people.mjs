@@ -20,9 +20,10 @@
 // Wikipedia or Wikidata; it only reads the JSON file this script writes.
 
 import { writeFile, readFile, mkdir } from "node:fs/promises";
-import { CATEGORIES } from "./categories.mjs";
+import { CATEGORIES, CATEGORY_FIXES } from "./categories.mjs";
 import { addSchedule } from "./schedule.mjs";
 import { addKnownFor } from "./known-for.mjs";
+import { mainCategory, categoriesOf } from "./assign.mjs";
 import {
   keepGender,
   orderGenders,
@@ -39,7 +40,8 @@ const MIN_SITELINKS = Number(process.env.MIN_SITELINKS ?? 40); // first, rough p
 const KEEP_TOP_FRACTION = Number(process.env.KEEP_TOP_FRACTION ?? 0.25); // keep top 25%
 const MIN_PER_CATEGORY = 60; // never keep fewer than this (if available)
 const MAX_PER_CATEGORY = 250; // never keep more than this
-const PRESELECT = 1000; // most-linked people per category to look at closely
+const MIN_VIEWS = 200; // never keep anyone with fewer daily pageviews than this
+const PRESELECT = 600; // most-linked people per category to look at closely
 const PAGEVIEWS = process.env.PAGEVIEWS !== "off"; // PAGEVIEWS=off skips the API
 const TIER_NAMES = ["easy", "medium", "hard"];
 const MULTIPLIER = { easy: 1, medium: 2, hard: 3 };
@@ -105,13 +107,13 @@ export async function sparql(query, attempt = 1) {
 
 // Step 1: candidates, one occupation at a time (small queries stay fast).
 // Returns [qid, number of language editions] pairs.
-async function candidates(occupationQid) {
+async function candidates(occupationQid, minSitelinks = MIN_SITELINKS) {
   const rows = await sparql(`
     SELECT ?p ?sl WHERE {
       ?p wdt:P106 wd:${occupationQid};
          wdt:P31 wd:Q5;
          wikibase:sitelinks ?sl .
-      FILTER(?sl >= ${MIN_SITELINKS})
+      FILTER(?sl >= ${minSitelinks})
     }`);
   return rows.map((r) => [qid(r.p.value), Number(r.sl.value)]);
 }
@@ -124,7 +126,9 @@ export async function details(ids) {
            ?country ?countryLabel ?sovereign ?continentLabel ?occ ?occLabel ?image
     WHERE {
       VALUES ?p { ${values} }
-      ?p rdfs:label ?label FILTER(lang(?label) = "en")
+      # Wikidata now keeps many names only as a "mul" (all languages) label,
+      # with no separate English one (Beyoncé, Lady Gaga), so take either.
+      ?p rdfs:label ?label FILTER(lang(?label) = "en" || lang(?label) = "mul")
       ?p wikibase:sitelinks ?sl .
       ?article schema:about ?p; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?title .
       ?p wdt:P569 ?birth .
@@ -138,7 +142,7 @@ export async function details(ids) {
         OPTIONAL { ?country wdt:P30 ?continent .
                    ?continent rdfs:label ?continentLabel FILTER(lang(?continentLabel) = "en") }
       }
-      OPTIONAL { ?p wdt:P106 ?occ . ?occ rdfs:label ?occLabel FILTER(lang(?occLabel) = "en") }
+      OPTIONAL { ?p wdt:P106 ?occ . ?occ rdfs:label ?occLabel FILTER(lang(?occLabel) = "en" || lang(?occLabel) = "mul") }
       OPTIONAL { ?p wdt:P18 ?image }
     }`);
 
@@ -162,6 +166,8 @@ export async function details(ids) {
       };
       people.set(id, p);
     }
+    // Prefer the English name over the "mul" one when Wikidata has both.
+    if (r.label["xml:lang"] === "en") p.name = r.label.value;
     p.births.add(r.birth.value);
     if (r.death) p.deaths.add(r.death.value);
     if (r.gender && r.genderLabel && keepGender(qid(r.gender.value)) &&
@@ -178,7 +184,7 @@ export async function details(ids) {
       if (r.continentLabel) c.continents.add(r.continentLabel.value);
       p.countries.set(cid, c);
     }
-    if (r.occ && r.occLabel)
+    if (r.occ && r.occLabel && (r.occLabel["xml:lang"] === "en" || !p.occupations.has(qid(r.occ.value))))
       p.occupations.set(qid(r.occ.value), r.occLabel.value);
   }
   return [...people.values()];
@@ -263,6 +269,34 @@ export async function countryFacts(people) {
   return { facts, demonyms, successors };
 }
 
+// Music genres (P136) of people with a music job, as lowercase labels.
+// Only used to pick pop, rap or rock as their main category.
+const MUSIC_OCCUPATIONS = new Set(
+  CATEGORIES.filter((c) => ["musicians", "pop", "rap", "rock"].includes(c.id))
+    .flatMap((c) => Object.values(c.occupations)),
+);
+async function fetchGenres(people) {
+  const ids = people
+    .filter((p) => [...p.occupations.values()].some((o) => MUSIC_OCCUPATIONS.has(o)))
+    .map((p) => p.id);
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 150) {
+    const rows = await sparql(`
+      SELECT ?p ?gl WHERE {
+        VALUES ?p { ${ids.slice(i, i + 150).map((id) => `wd:${id}`).join(" ")} }
+        ?p wdt:P136 ?g . ?g rdfs:label ?gl FILTER(lang(?gl) = "en")
+      }`);
+    for (const r of rows) {
+      const id = qid(r.p.value);
+      const list = out.get(id) ?? [];
+      if (!list.includes(r.gl.value.toLowerCase())) list.push(r.gl.value.toLowerCase());
+      out.set(id, list);
+    }
+    await sleep(500);
+  }
+  return out;
+}
+
 // Commons file URL -> a 330px thumbnail URL served by Wikimedia.
 function thumb(imageUri) {
   if (!imageUri) return null;
@@ -283,7 +317,7 @@ async function fetchPeople() {
 
   for (const cat of CATEGORIES) {
     for (const occ of Object.keys(cat.occupations)) {
-      const ids = await candidates(occ);
+      const ids = await candidates(occ, cat.minSitelinks);
       ids.forEach(([id, sl]) => categoryMembers.get(cat.id).set(id, sl));
       console.log(`  ${cat.name} / ${cat.occupations[occ]}: ${ids.length}`);
       await sleep(500);
@@ -310,6 +344,8 @@ async function fetchPeople() {
     await sleep(500);
   }
   console.log("");
+  console.log("Fetching music genres, to tell pop, rap and rock apart…");
+  const genres = await fetchGenres([...byId.values()]);
   console.log("Fetching sport and birth countries, to pick each main citizenship…");
   const { facts, demonyms, successors } = await countryFacts([...byId.values()]);
 
@@ -347,6 +383,7 @@ async function fetchPeople() {
         ...new Set([...p.countries.values()].flatMap((c) => [...c.continents])),
       ],
       occupations: [...p.occupations.values()],
+      ...(genres.has(p.id) ? { genres: genres.get(p.id) } : {}),
       sitelinks: p.sitelinks,
       image: thumb(p.image),
     });
@@ -356,6 +393,28 @@ async function fetchPeople() {
     candidateCount: Object.fromEntries(candidateCount),
     countryContinents,
   };
+}
+
+// Categories that are no longer in categories.mjs stay in the data, frozen,
+// marked "retired": days already scheduled (and past puzzles in the archive)
+// still use them, but they're never picked for a new day.
+export function keepRetiredCategories(out, previous) {
+  if (!previous) return out;
+  const live = new Set(out.categories.map((c) => c.id));
+  const have = new Set(out.people.map((p) => p.id));
+  const prevPeople = new Map(previous.people.map((p) => [p.id, p]));
+  for (const c of previous.categories) {
+    if (live.has(c.id)) continue;
+    out.categories.push({ ...c, retired: true });
+    for (const id of c.people) {
+      if (have.has(id) || !prevPeople.has(id)) continue;
+      out.people.push(prevPeople.get(id));
+      have.add(id);
+    }
+  }
+  for (const [name, continents] of Object.entries(previous.countryContinents ?? {}))
+    out.countryContinents[name] ??= continents;
+  return out;
 }
 
 async function main() {
@@ -441,50 +500,43 @@ async function main() {
   if (measure === "sitelinks") for (const p of people.values()) delete p.views;
   const score = (p) => (measure === "pageviews" ? p.views : p.sitelinks);
 
-  // Categories. Many people have several occupations (an actor who became a
-  // president, a scientist who played football as a teenager), so each person
-  // goes into the ONE category that fits best: first by words in their
-  // Wikidata description, then by how many of their occupations match.
-  const fit = (p, cat) => {
-    const desc = p.description.toLowerCase();
-    const words = cat.keywords.filter((k) =>
-      new RegExp(`\\b${k}\\b`).test(desc),
-    ).length;
-    const occs = p.occupations.filter((o) =>
-      Object.values(cat.occupations).includes(o),
-    ).length;
-    return words * 100 + occs;
-  };
+  // Categories: each person gets ONE main category (see assign.mjs), and
+  // broad categories (Musicians, Sports) also take everyone from the narrower
+  // ones they include.
   const assigned = new Map(CATEGORIES.map((c) => [c.id, []]));
   for (const p of people.values()) {
-    let best = null;
-    let bestFit = 0;
-    for (const cat of CATEGORIES) {
-      const f = fit(p, cat);
-      if (f > bestFit) [best, bestFit] = [cat, f];
-    }
-    if (best) assigned.get(best.id).push(p);
+    for (const id of categoriesOf(mainCategory(p))) assigned.get(id).push(p);
   }
 
   const categories = [];
   const used = new Set();
   for (const cat of CATEGORIES) {
-    const members = assigned.get(cat.id).sort((a, b) => score(b) - score(a));
-    const keep = Math.min(
-      MAX_PER_CATEGORY,
-      Math.max(
-        MIN_PER_CATEGORY,
-        Math.round(raw.candidateCount[cat.id] * KEEP_TOP_FRACTION),
-      ),
-    );
+    const members = assigned.get(cat.id)
+      .filter((p) => measure !== "pageviews" || p.views >= MIN_VIEWS)
+      .sort((a, b) => score(b) - score(a));
+    const keep = cat.includes
+      ? MAX_PER_CATEGORY
+      : Math.min(
+          MAX_PER_CATEGORY,
+          Math.max(
+            MIN_PER_CATEGORY,
+            Math.round(raw.candidateCount[cat.id] * KEEP_TOP_FRACTION),
+          ),
+        );
     const kept = members.slice(0, keep);
     kept.forEach((p) => used.add(p.id));
     categories.push({
       id: cat.id,
       name: cat.name,
+      family: cat.family,
       medianPopularity: median(kept.map(score)),
-      // The occupation shown for a guess is the first one in this list it has.
-      mainOccupations: Object.values(cat.occupations),
+      // The occupation shown for a guess (when the person has no "known" job)
+      // is the first one in this list it has. Broad categories list their
+      // narrower categories' jobs too.
+      mainOccupations: [...new Set([
+        ...Object.values(cat.occupations),
+        ...(cat.includes ?? []).flatMap((id) => Object.values(CATEGORIES.find((c) => c.id === id).occupations)),
+      ])],
       people: kept.map((p) => p.id),
     });
   }
@@ -516,11 +568,12 @@ async function main() {
   out.countryContinents = Object.fromEntries(
     Object.entries(raw.countryContinents ?? {}).filter(([name]) => usedCountries.has(name)),
   );
+  const previous = await readFile(OUT, "utf8").then(JSON.parse).catch(() => null);
+  keepRetiredCategories(out, previous);
   // What each person is best known for now (the job the game shows).
   addKnownFor(out);
   // Keep the day-by-day answer schedule from the previous data, so this
   // refresh can't change any day that is already scheduled.
-  const previous = await readFile(OUT, "utf8").then(JSON.parse).catch(() => null);
   addSchedule(out, previous);
   await mkdir(new URL(".", OUT), { recursive: true });
   await writeFile(OUT, JSON.stringify(out));
