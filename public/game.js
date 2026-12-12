@@ -416,6 +416,7 @@ const CARD_LABELS = { born: 'Born', gender: 'Gender', country: 'Citizenship', oc
 let openCards = new Set(); // guess indexes the player has opened
 function renderCards(guesses, cellsFor) {
   const box = $('#guess-cards');
+  closeTip();
   if (justGuessed) openCards = new Set();
   const newest = guesses.length - 1;
   const cards = guesses.map((g, i) => {
@@ -440,8 +441,7 @@ function renderCards(guesses, cellsFor) {
           : el('button', { class: 'gcard__fold', type: 'button', 'aria-expanded': 'true', onclick: toggle }, 'Fold ▴'),
       ),
       el('div', { class: 'gcard__desc' }, g.description),
-      el('div', { class: 'gcard__grid' }, COLUMNS.map((c) =>
-        el('div', { class: `tile ${cells[c].state}` }, el('b', {}, CARD_LABELS[c]), el('span', {}, cells[c].text)))),
+      el('div', { class: 'gcard__grid' }, COLUMNS.map((c) => tile(cells[c], CARD_LABELS[c]))),
     );
   }).reverse();
   if (guesses.length > 1 && !day.done) cards.push(el('p', { class: 'gcards__help' }, 'Tap an earlier guess to open it.'));
@@ -836,15 +836,20 @@ function showNewestGuess() {
 // to see (other citizenships, other genders) show a softly pulsing badge
 // ("+1", "+2", or "i" for a note on how gender is compared); tap and
 // hold reveals the rest. On a tile that isn't yellow a plain tap does too.
+// With a label it is a phone card tile (a div with the label above the
+// value); without one it is a cell of the desktop table.
 const HOLD_MS = 450;
-function tile(cell) {
+function tile(cell, label) {
   const close = cell.state === 'close';
   const more = cell.more || '';
-  if (!close && !more) return el('td', { class: cell.state }, cell.text);
+  const tag = label ? 'div' : 'td';
+  const base = label ? `tile ${cell.state}` : cell.state;
+  const content = label ? [el('b', {}, label), el('span', { class: 'tile__text' }, cell.text)] : [cell.text];
+  if (!close && !more) return el(tag, { class: base }, ...content);
   const tap = close ? cell.why : more;
   let timer = null, held = false;
-  const td = el('td', {
-    class: `${cell.state} is-explained${more ? ' has-more' : ''}`,
+  const td = el(tag, {
+    class: `${base} is-explained${more ? ' has-more' : ''}`,
     tabindex: '0', role: 'button',
     'aria-label': [cell.text, close ? cell.why : '', more].filter(Boolean).join('. '),
     onpointerdown: (e) => {
@@ -868,7 +873,7 @@ function tile(cell) {
         toggleTip(e.currentTarget, [close ? cell.why : '', more].filter(Boolean).join(' '));
       }
     },
-  }, cell.text, more ? el('span', { class: 'more-mark', 'aria-hidden': 'true' }, cell.extra > 0 ? `+${cell.extra}` : 'i') : '');
+  }, ...content, more ? el('span', { class: 'more-mark', 'aria-hidden': 'true' }, cell.extra > 0 ? `+${cell.extra}` : 'i') : '');
   return td;
 }
 function openTip(cell, text) { closeTip(); toggleTip(cell, text); }
