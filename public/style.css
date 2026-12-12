@@ -421,6 +421,11 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
   #play > * { order: 1; }
   #play > .infobox, #play > .result { order: 2; }
   #play > .infobox { margin-top: 0.5rem; }
+  /* The hint button moves up beside "I quit" so new players spot it. */
+  .infobox .hint-note, .infobox .hint-button { display: none; }
+  #play .quit:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: 0; }
+  #play .quit__hint { display: inline; }
+  .quit__hint .hint-button { margin: 0; }
 
   /* Guesses as cards instead of the wide table */
   #play .table-wrap { display: none; }
@@ -435,6 +440,7 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 
 /* Quit button and the gentle "too hard?" prompt */
 .quit { margin: 0 0 0.75rem 1.6rem; }
+.quit__hint { display: none; } /* phones only, see the 720px block */
 .quit__button.is-armed { border-color: var(--color-destructive); color: var(--color-destructive); }
 .quit__prompt { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; background: #fef6e7; border: 1px solid #fc3; border-radius: var(--border-radius-base); padding: 0.4em 0.6em; animation: reveal 0.6s ease-out both; }
 @media (prefers-reduced-motion: reduce) { .quit__prompt { animation: none; } }

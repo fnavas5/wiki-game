@@ -374,9 +374,9 @@ function render() {
     ? ''
     : `${left} ${left === 1 ? 'guess' : 'guesses'} left.` +
       (hintLevel() >= 2 ? '' : hintLevel() === 1
-        ? (guesses.length >= HINT2_AFTER ? ' One last hint is ready in the infobox.' : ` A last hint unlocks after ${HINT2_AFTER} guesses.`)
+        ? (guesses.length >= HINT2_AFTER ? ` One last hint is ready ${isSmallScreen() ? 'below' : 'in the infobox'}.` : ` A last hint unlocks after ${HINT2_AFTER} guesses.`)
         : guesses.length >= HINT_AFTER
-          ? ' Stuck? You can reveal a hint in the infobox.'
+          ? ` Stuck? You can reveal a hint ${isSmallScreen() ? 'below' : 'in the infobox'}.`
           : ` A hint unlocks after ${HINT_AFTER} guesses.`);
 
   // Guess rows, plus empty rows for the guesses still to come
@@ -508,24 +508,41 @@ function renderInfobox(guesses) {
     if (fresh && level === 1) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('is-loaded')));
   }
   if (level < 2) {
-    const wrong = guesses.filter((g) => g.id !== answer.id).length;
-    const need = level === 0 ? HINT_AFTER : HINT2_AFTER;
-    const ready = wrong >= need;
     parts.push(
       el('span', { class: 'hint-note' }, level === 0
         ? 'Hint 1 shows the first line of the person\'s Wikipedia article, with the name hidden.'
         : 'Hint 2, the last one, shows a blurred photo.',
         ` Each hint costs ${HINT_COST * category.multiplier} ${HINT_COST * category.multiplier === 1 ? 'point' : 'points'} if you win.`),
-      el('button', {
-        class: `button button--quiet hint-button${ready && justGuessed && wrong === need ? ' is-flashing' : ''}`,
-        type: 'button',
-        disabled: !ready,
-        onclick: revealHint,
-      }, ready ? `💡 Reveal hint ${level + 1}` : `💡 Hint ${level + 1} after ${need} guesses`),
+      hintButton(guesses),
     );
   }
   caption.replaceChildren(...parts);
   renderInfoboxRows(known, values, labels, showAll);
+}
+
+// The "Reveal hint" button. Desktop shows it in the infobox; phones show it up
+// top beside the quit button (compact: true), since the infobox sits below the guesses there.
+function hintButton(guesses, { compact = false } = {}) {
+  const level = hintLevel();
+  const wrong = guesses.filter((g) => g.id !== answer.id).length;
+  const need = level === 0 ? HINT_AFTER : HINT2_AFTER;
+  const ready = wrong >= need;
+  const cost = HINT_COST * category.multiplier;
+  return el('button', {
+    class: `button button--quiet hint-button${ready && justGuessed && wrong === need ? ' is-flashing' : ''}`,
+    type: 'button',
+    disabled: !ready,
+    onclick: compact ? revealHintFromTop : revealHint,
+  }, ready
+    ? `💡 Reveal hint ${level + 1}${compact ? ` (−${cost} ${cost === 1 ? 'pt' : 'pts'})` : ''}`
+    : `💡 Hint ${level + 1} after ${need} guesses`);
+}
+
+// Phones: reveal, then bring the infobox (where the hint appears) into view.
+function revealHintFromTop() {
+  revealHint();
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  $('#infobox').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
 }
 
 function renderInfoboxRows(known, values, labels, showAll) {
@@ -1167,15 +1184,17 @@ function renderQuit() {
       giveUp();
     },
   }, quitArmed ? 'Are you sure? Press again to see the answer' : 'This is too hard. I quit');
+  // Phones only (CSS hides it on desktop): the hint button sits up here, beside quit.
+  const hint = hintLevel() < 2 ? el('span', { class: 'quit__hint' }, hintButton(day.guesses.map((id) => peopleById.get(id)).filter(Boolean), { compact: true })) : '';
   if (idlePrompt) {
     box.replaceChildren(el('div', { class: 'quit__prompt', role: 'status' },
       el('span', {}, 'Is this one too hard? ',),
       el('button', { class: 'button button--quiet', type: 'button', onclick: () => { idlePrompt = false; resetIdleTimer(); renderQuit(); $('#guess-input').focus(); } }, 'Keep trying'),
       ' ',
       el('button', { class: 'button quit__toohard', type: 'button', onclick: giveUp }, 'This is too hard. I quit'),
-    ));
+    ), hint);
   } else {
-    box.replaceChildren(quitBtn);
+    box.replaceChildren(hint, quitBtn);
   }
 }
 
