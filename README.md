@@ -39,7 +39,11 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 - A **Leaderboard** tab shows **made-up placeholder players** for now, with
   the player's own points slotted in. There are no accounts or shared scores
   yet; rethink identity and score collection before making it real.
-- Progress, points and streaks are saved in the player's browser
+- **Badges** (12, listed in `BADGES` in `game.js`) are earned for things like
+  a first-guess win, a win without hints, a Hard category win, all three of a
+  day's categories, or 3/7/30-day streaks. They show on the Your stats tab, and
+  new ones appear in the result box. Past-puzzle games don't count.
+- Progress, points, streaks and badges are saved in the player's browser
   (`localStorage`). Nothing is sent to a server.
 
 ## What's in the repository
