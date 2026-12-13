@@ -18,6 +18,7 @@
 //   5. Categories with a guessPool (categories.mjs) also list more people who
 //      can be typed as guesses but are never the mystery person
 //      ("alsoGuessable").
+//   6. Adds paid clues for each person (a film, a team, an album…), see clues.mjs.
 //
 // It needs Node 18 or newer and no packages. The live game never calls
 // Wikipedia or Wikidata; it only reads the JSON file this script writes.
@@ -26,6 +27,7 @@ import { writeFile, readFile, mkdir } from "node:fs/promises";
 import { CATEGORIES, CATEGORY_FIXES } from "./categories.mjs";
 import { addSchedule } from "./schedule.mjs";
 import { addKnownFor } from "./known-for.mjs";
+import { addClues } from "./clues.mjs";
 import { mainCategory, categoriesOf } from "./assign.mjs";
 import {
   keepGender,
@@ -37,6 +39,8 @@ import {
   foldHistorical,
 } from "./identity.mjs";
 import { pathToFileURL } from "node:url";
+import { sparql } from "./sparql.mjs";
+export { sparql };
 
 // ---- Settings you may want to tweak ----------------------------------------
 const MIN_SITELINKS = Number(process.env.MIN_SITELINKS ?? 40); // first, rough popularity cut
@@ -56,7 +60,6 @@ const MULTIPLIER = { easy: 1, medium: 2, hard: 3 };
 
 const USER_AGENT =
   "WikiPeopleGuessGame/0.1 (https://github.com/fnavas5/wiki-game; data build script)";
-const SPARQL = "https://query.wikidata.org/sparql";
 const OUT = new URL("../public/data/people.json", import.meta.url);
 const CACHE = new URL("../.cache/wikidata-people.json", import.meta.url);
 const VIEWS_CACHE = new URL("../.cache/pageviews.json", import.meta.url);
@@ -65,52 +68,6 @@ const viewsWindowKey = () => viewsEnd.toISOString().slice(0, 10);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
-
-export async function sparql(query, attempt = 1) {
-  let res;
-  try {
-    res = await fetch(SPARQL, {
-      method: "POST",
-      headers: {
-        "User-Agent": USER_AGENT,
-        Accept: "application/sparql-results+json",
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({ query }),
-    });
-  } catch (err) {
-    if (attempt < 4) {
-      console.warn(`  Wikidata connection dropped (${err.message}), retrying…`);
-      await sleep(5000 * attempt);
-      return sparql(query, attempt + 1);
-    }
-    throw err;
-  }
-  if (!res.ok) {
-    if (attempt < 4 && (res.status === 429 || res.status >= 500)) {
-      const wait =
-        Number(res.headers.get("retry-after")) * 1000 || 5000 * attempt;
-      console.warn(
-        `  Wikidata said ${res.status}, retrying in ${wait / 1000}s`,
-      );
-      await sleep(wait);
-      return sparql(query, attempt + 1);
-    }
-    throw new Error(`Wikidata query failed: ${res.status} ${await res.text()}`);
-  }
-  try {
-    const json = await res.json();
-    return json.results.bindings;
-  } catch (err) {
-    // Wikidata sometimes cuts off a long answer midway; ask again.
-    if (attempt < 4) {
-      console.warn(`  Wikidata answer was cut off (${err.message}), retrying…`);
-      await sleep(5000 * attempt);
-      return sparql(query, attempt + 1);
-    }
-    throw err;
-  }
-}
 
 // Step 1: candidates, one occupation at a time (small queries stay fast).
 // Returns [qid, number of language editions] pairs.
@@ -626,6 +583,15 @@ async function main() {
   widenRetiredGuesses(out);
   // What each person is best known for now (the job the game shows).
   addKnownFor(out);
+  // Paid clues about who each person is (a film, a team, an album…). If
+  // Wikidata fails here, keep last week's clues rather than stop the refresh.
+  try {
+    await addClues(out, sparql);
+  } catch (err) {
+    console.warn(`  Couldn't fetch clues (${err.message}); keeping the previous ones.`);
+    const old = new Map((previous?.people ?? []).map((p) => [p.id, p.clues]));
+    for (const p of out.people) if (old.get(p.id)) p.clues = old.get(p.id);
+  }
   // Keep the day-by-day answer schedule from the previous data, so this
   // refresh can't change any day that is already scheduled.
   addSchedule(out, previous);
