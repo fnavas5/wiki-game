@@ -15,6 +15,9 @@
 //      the number of Wikipedia language editions as the popularity measure.
 //   4. Keeps only the most popular share of each category (KEEP_TOP_FRACTION)
 //      and gives each category a difficulty tier from its median popularity.
+//   5. Categories with a guessPool (categories.mjs) also list more people who
+//      can be typed as guesses but are never the mystery person
+//      ("alsoGuessable").
 //
 // It needs Node 18 or newer and no packages. The live game never calls
 // Wikipedia or Wikidata; it only reads the JSON file this script writes.
@@ -42,6 +45,10 @@ const MIN_PER_CATEGORY = 60; // never keep fewer than this (if available)
 const MAX_PER_CATEGORY = 250; // never keep more than this
 const MIN_VIEWS = 200; // never keep anyone with fewer daily pageviews than this
 const PRESELECT = 600; // most-linked people per category to look at closely
+// Categories with a guessPool (categories.mjs) look at this many times their
+// guess pool instead, so the guess-only people can still be ranked by views.
+const GUESS_PRESELECT_FACTOR = 2;
+const PAGEVIEW_WORKERS = 3; // pageview requests in flight at once
 const PAGEVIEWS = process.env.PAGEVIEWS !== "off"; // PAGEVIEWS=off skips the API
 const TIER_NAMES = ["easy", "medium", "hard"];
 const MULTIPLIER = { easy: 1, medium: 2, hard: 3 };
@@ -329,7 +336,9 @@ async function fetchPeople() {
   const candidateCount = new Map();
   for (const [catId, members] of categoryMembers) {
     candidateCount.set(catId, members.size);
-    const top = [...members].sort((a, b) => b[1] - a[1]).slice(0, PRESELECT);
+    const cat = CATEGORIES.find((c) => c.id === catId);
+    const look = Math.max(PRESELECT, (cat.guessPool ?? 0) * GUESS_PRESELECT_FACTOR);
+    const top = [...members].sort((a, b) => b[1] - a[1]).slice(0, look);
     categoryMembers.set(catId, new Set(top.map(([id]) => id)));
   }
   const allIds = [
@@ -417,6 +426,27 @@ export function keepRetiredCategories(out, previous) {
   return out;
 }
 
+// Retired categories still run on already-scheduled days (the old "Actors and
+// filmmakers" runs until early January 2027). They can't grow their mystery
+// list, but players can type anyone from the live categories that replaced
+// them.
+const RETIRED_GUESSES_FROM = {
+  screen: ["movies", "tv", "directors", "comedy"],
+};
+export function widenRetiredGuesses(out) {
+  const byId = new Map(out.categories.map((c) => [c.id, c]));
+  for (const [id, from] of Object.entries(RETIRED_GUESSES_FROM)) {
+    const c = byId.get(id);
+    if (!c?.retired) continue;
+    const own = new Set(c.people);
+    const extra = new Set(
+      from.flatMap((f) => [...(byId.get(f)?.people ?? []), ...(byId.get(f)?.alsoGuessable ?? [])]),
+    );
+    c.alsoGuessable = [...extra].filter((p) => !own.has(p));
+  }
+  return out;
+}
+
 async function main() {
   // USE_CACHE=1 reuses the last Wikidata download (handy while tuning).
   let raw;
@@ -447,27 +477,32 @@ async function main() {
     );
     let n = 0;
     let failedInARow = 0;
-    for (const p of todo) {
-      const views = await pageviews(p.wiki);
-      if (views === null) {
-        failedInARow++;
-        console.warn(`\n  No pageviews for "${p.wiki}", skipping.`);
-        if (failedInARow >= 10) {
-          console.warn(
-            "  The Pageviews API failed 10 times in a row. Saved progress; run the script again later to carry on.",
-          );
-          break;
+    let next = 0;
+    // A few requests at a time, each worker pausing between its own, keeps
+    // the total far under the API's rate limit but makes the job much shorter.
+    const worker = async () => {
+      while (next < todo.length && failedInARow < 10) {
+        const p = todo[next++];
+        const views = await pageviews(p.wiki);
+        if (views === null) {
+          failedInARow++;
+          console.warn(`\n  No pageviews for "${p.wiki}", skipping.`);
+          if (failedInARow === 10)
+            console.warn(
+              "  The Pageviews API failed 10 times in a row. Saved progress; run the script again later to carry on.",
+            );
+        } else {
+          failedInARow = 0;
+          cache.views[p.wiki] = views;
         }
-      } else {
-        failedInARow = 0;
-        cache.views[p.wiki] = views;
+        if (++n % 50 === 0) {
+          process.stdout.write(`  ${n}/${todo.length}\r`);
+          await writeFile(VIEWS_CACHE, JSON.stringify(cache));
+        }
+        await sleep(150);
       }
-      if (++n % 50 === 0) {
-        process.stdout.write(`  ${n}/${todo.length}\r`);
-        await writeFile(VIEWS_CACHE, JSON.stringify(cache));
-      }
-      await sleep(150); // stay well under the API's rate limit
-    }
+    };
+    await Promise.all(Array.from({ length: PAGEVIEW_WORKERS }, worker));
     await mkdir(new URL(".", VIEWS_CACHE), { recursive: true });
     await writeFile(VIEWS_CACHE, JSON.stringify(cache));
     console.log("");
@@ -541,6 +576,23 @@ async function main() {
     });
   }
 
+  // Guess-only people: categories with a guessPool also let players type
+  // anyone with one of their occupations, most viewed first, up to guessPool
+  // people in all. They are never picked as the mystery person.
+  for (const cat of CATEGORIES) {
+    if (!cat.guessPool) continue;
+    const c = categories.find((x) => x.id === cat.id);
+    const answers = new Set(c.people);
+    const jobs = new Set(Object.values(cat.occupations));
+    const extra = [...people.values()]
+      .filter((p) => !answers.has(p.id) && p.occupations.some((o) => jobs.has(o)))
+      .filter((p) => measure !== "pageviews" || p.views >= MIN_VIEWS)
+      .sort((a, b) => score(b) - score(a))
+      .slice(0, Math.max(0, cat.guessPool - c.people.length));
+    extra.forEach((p) => used.add(p.id));
+    c.alsoGuessable = extra.map((p) => p.id);
+  }
+
   // Difficulty: categories are ranked by the median popularity of their
   // people. The most popular third is easy, the next third medium, the rest
   // hard. (Later, with many more categories, this can use fixed thresholds.)
@@ -553,7 +605,8 @@ async function main() {
   });
   for (const c of categories) {
     console.log(
-      `  ${c.name}: kept ${c.people.length} of ${raw.candidateCount[c.id]}, median ${c.medianPopularity} ${measure} → ${c.tier}`,
+      `  ${c.name}: kept ${c.people.length} of ${raw.candidateCount[c.id]}, median ${c.medianPopularity} ${measure} → ${c.tier}` +
+        (c.alsoGuessable ? `, plus ${c.alsoGuessable.length} guess-only` : ""),
     );
   }
 
@@ -570,6 +623,7 @@ async function main() {
   );
   const previous = await readFile(OUT, "utf8").then(JSON.parse).catch(() => null);
   keepRetiredCategories(out, previous);
+  widenRetiredGuesses(out);
   // What each person is best known for now (the job the game shows).
   addKnownFor(out);
   // Keep the day-by-day answer schedule from the previous data, so this

@@ -16,6 +16,12 @@
 //   minSitelinks (optional) first cut: articles in at least this many
 //                languages. Default MIN_SITELINKS in build-people.mjs (40).
 //                Lower for categories famous mostly in English.
+//   guessPool    (optional) how many people can be TYPED as a guess in this
+//                category. Mystery people still only come from the category's
+//                normal (smaller, most popular) list; the rest are guess-only,
+//                so players can search for anyone they think of. Anyone with
+//                one of the category's occupations counts, whatever their main
+//                category (Greta Gerwig is a director but also a film actor).
 //
 // The difficulty tier of each category is NOT set here: the build script
 // works it out from how popular the people in it are.
@@ -27,12 +33,14 @@ export const CATEGORIES = [
     family: "pop",
     occupations: { Q33999: "actor", Q10800557: "film actor" },
     keywords: ["actor", "actress", "film star", "movie star"],
+    guessPool: 1500,
   },
   {
     id: "tv",
     name: "TV and reality stars",
     family: "pop",
     minSitelinks: 25,
+    guessPool: 600,
     occupations: {
       Q10798782: "television actor",
       Q947873: "television presenter",

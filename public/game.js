@@ -345,7 +345,9 @@ function startCategory(categoryId, isNew) {
   // player starts, their answer is also saved, so it never changes for them.
   const scheduled = bonus ? bonusAnswer(category, key) : dailyPuzzle(data, key).find((x) => x.category.id === categoryId)?.answer;
   answer = peopleById.get(day?.answer) ?? peopleById.get(scheduled) ?? peopleById.get(pickAnswer(category, key));
-  pool = category.people.map((id) => peopleById.get(id)).filter(Boolean);
+  // Anyone in the category can be guessed, including guess-only people who are
+  // never the mystery person (so players can type whoever they think of).
+  pool = [...new Set([...category.people, ...(category.alsoGuessable ?? [])])].map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
     day = book()[key] = { category: category.id, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
     if (challenge?.cat === categoryId) day.challenge = challenge.friend;
