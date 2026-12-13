@@ -591,3 +591,9 @@ a.category-card:hover { text-decoration: none; }
 .easy-offer { margin: 1rem 0 0; padding: 0.75rem 1rem; border: 1px solid var(--color-success, #14866d); border-radius: 2px; background: #f0faf6; }
 .easy-offer__title { font-family: var(--font-family-serif); font-size: 1.25rem; font-weight: normal; margin: 0 0 0.25rem; }
 .easy-offer > .category-card__meta { margin: 0 0 0.75rem; }
+.install-offer { margin: 1rem 0 0; padding: 0.75rem 1rem; border: 1px solid var(--border-color-base); border-radius: 2px; background: var(--background-color-base); }
+.install-offer__title { font-family: var(--font-family-serif); font-size: 1.25rem; font-weight: normal; margin: 0 0 0.25rem; }
+.install-offer > .category-card__meta { margin: 0 0 0.5rem; }
+.install-offer__steps { margin: 0 0 0.5rem; padding-left: 1.4rem; }
+.install-offer__share { display: inline-block; font-size: 1.1em; line-height: 1; }
+.install-offer__actions { margin: 0; }
