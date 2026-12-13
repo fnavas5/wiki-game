@@ -4,6 +4,7 @@
 // Which categories and answers belong to each day comes from daily.js.
 
 import { dailyPuzzle, puzzleNumber, pickAnswer, EPOCH } from './daily.js';
+import { holidayCategory, birthdayCategory, HOLIDAYS } from './themes.js';
 
 const MAX_GUESSES = 7;
 const BONUS_GUESSES = 10; // the bonus round allows more guesses, so it's worth more points
@@ -192,7 +193,8 @@ let challenge = null;
 // (like the bonus round), but only the first pick counts as the day's game
 // for wins, streaks and the daily stats.
 let extra = null;
-const book = () => (bonus ? (store.bonus ??= {})
+const book = () => (bonus === 'born' ? (store.born ??= {})
+  : bonus ? (store.bonus ??= {})
   : extra ? ((store.extra ??= {})[extra] ??= {})
   : archive ? (store.archive ??= {}) : store.days);
 // Doesn't count toward points: archive games.
@@ -207,7 +209,10 @@ function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date
 // 10 guesses, so a win is worth up to 10 × the multiplier. Bonus points add to
 // your total, but bonus games don't count as daily wins or toward streaks.
 // Saved separately in store.bonus.
-let bonus = false;
+// Holidays swap the theme for a holiday one, and a second bonus round,
+// "Born on this day" (?bonus=born, saved in store.born), has a mystery person
+// born on today's date. Both come from themes.js.
+let bonus = false; // false, 'theme' (?bonus=1) or 'born' (?bonus=born)
 let maxGuesses = MAX_GUESSES;
 const THEMES = {
   1: { cat: 'musicians', name: 'Musicians Monday' },
@@ -217,6 +222,11 @@ const THEMES = {
   5: { cat: 'movies', name: 'Film Friday' },
 };
 function bonusCategory(k) {
+  return bonus === 'born' ? birthdayCategory(data, k) : themeCategory(k);
+}
+function themeCategory(k) {
+  const holiday = holidayCategory(data, k);
+  if (holiday) return holiday;
   const theme = THEMES[dateOf(k).getDay()];
   const base = theme && data.categories.find((c) => c.id === theme.cat);
   if (base) return { ...base, id: `bonus-${base.id}`, name: theme.name, themeOf: base.name, bonus: true };
@@ -232,16 +242,31 @@ function bonusCategory(k) {
 }
 function bonusAnswer(cat, k) {
   // Never the same person as one of the day's three regular answers.
+  // The birthday round also avoids the themed bonus round's answer.
   const skip = new Set(dailyPuzzle(data, k).map((x) => x.answer));
+  if (cat.born) {
+    const theme = themeCategory(k);
+    skip.add(store.bonus?.[k]?.answer ?? pickAnswer(theme, k, skip));
+  }
   return pickAnswer(cat, k, skip); // cat.id ("bonus-…") gives its own order
 }
+// Links to today's bonus rounds, leaving out the one being played.
 function bonusLink() {
-  const cat = bonusCategory(key);
-  const b = store.bonus?.[key];
-  const status = b?.done ? (b.won ? ` · won in ${b.guesses.length}, +${b.points} points` : ' · played') : '';
-  return el('p', { class: 'bonus-link' },
-    el('a', { href: './?bonus=1' }, `🎁 Bonus round: ${cat.name}`),
-    ` · ${BONUS_GUESSES} guesses, up to ${BONUS_GUESSES * cat.multiplier} points${status}`);
+  const links = document.createDocumentFragment();
+  const status = (b) => (b?.done ? (b.won ? ` · won in ${b.guesses.length}, +${b.points} points` : ' · played') : '');
+  if (bonus !== 'theme') {
+    const cat = themeCategory(key);
+    links.append(el('p', { class: 'bonus-link' },
+      el('a', { href: './?bonus=1' }, `${cat.holiday ? '' : '🎁 '}Bonus round: ${cat.name}`),
+      ` · ${BONUS_GUESSES} guesses, up to ${BONUS_GUESSES * cat.multiplier} points${status(store.bonus?.[key])}`));
+  }
+  const born = bonus !== 'born' && birthdayCategory(data, key);
+  if (born) {
+    links.append(el('p', { class: 'bonus-link' },
+      el('a', { href: './?bonus=born' }, `${born.name} (${born.date})`),
+      ` · ${BONUS_GUESSES} guesses, up to ${BONUS_GUESSES * born.multiplier} points${status(store.born?.[key])}`));
+  }
+  return links;
 }
 
 async function init() {
@@ -258,7 +283,10 @@ async function init() {
   peopleById = new Map(data.people.map((p) => [p.id, p]));
   store = load();
   key = TODAY;
-  bonus = new URLSearchParams(location.search).has('bonus');
+  const wantBonus = new URLSearchParams(location.search).get('bonus');
+  bonus = wantBonus === 'born' ? 'born' : wantBonus != null ? 'theme' : false;
+  // No birthdays in the data (or none today): back to the daily puzzle.
+  if (bonus === 'born' && !birthdayCategory(data, TODAY)) { location.replace('./'); return; }
   if (bonus) maxGuesses = BONUS_GUESSES;
   const asked = new URLSearchParams(location.search).get('day');
   // An extra category is only open once today's first pick is finished, and
@@ -313,7 +341,8 @@ async function init() {
   setupReports();
   if (bonus) {
     $('#bonus-note').hidden = false;
-    $('#bonus-note').replaceChildren(el('b', {}, '🎁 Bonus round. '),
+    $('#bonus-note').replaceChildren(el('b', {}, bonus === 'born' ? `${bonusCategory(key).name}. ` : '🎁 Bonus round. '),
+      bonus === 'born' ? 'They could be from any category. ' : '',
       `An extra puzzle with ${BONUS_GUESSES} guesses. Its points add to your total, but it doesn't change your daily streak. `,
       el('a', { href: './' }, 'Back to the daily puzzle'));
     startCategory(bonusCategory(key).id, !day?.category);
@@ -368,7 +397,8 @@ function startCategory(categoryId, isNew) {
   $('#title').textContent = category.name;
   $('#play-lead').replaceChildren(
     key === TODAY ? 'Today\'s mystery person is one of the ' : 'This day\'s mystery person is one of the ',
-    el('b', {}, (category.themeOf ?? category.name).toLowerCase()),
+    // Holiday and birthday themes are written ready to show ("Irish people…").
+    el('b', {}, category.holiday || category.born ? category.themeOf : (category.themeOf ?? category.name).toLowerCase()),
     '. ',
     el('span', { class: `tier tier--${category.tier}` }, `${cap(category.tier)} · ×${category.multiplier}`),
     ` Use the search box at the top to make up to ${maxGuesses} guesses.`,
@@ -633,7 +663,7 @@ function renderResult(guesses) {
     el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
     easyOffer(),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
-    bonus || key !== TODAY ? '' : bonusLink(),
+    key !== TODAY ? '' : bonusLink(),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -1155,7 +1185,7 @@ function myStats() {
 
 // Points from the bonus round and extra categories, on top of the daily picks.
 function extraPoints() {
-  const games = [...Object.values(store.bonus ?? {}), ...Object.values(store.extra ?? {}).flatMap((byDay) => Object.values(byDay))];
+  const games = [...Object.values(store.bonus ?? {}), ...Object.values(store.born ?? {}), ...Object.values(store.extra ?? {}).flatMap((byDay) => Object.values(byDay))];
   return games.reduce((s, d) => s + (d.points || 0), 0);
 }
 
@@ -1191,7 +1221,7 @@ function renderStats() {
     ['Puzzles played', days.length],
     ['Wins', `${wins.length}${days.length ? ` (${Math.round((wins.length / days.length) * 100)}%)` : ''}`],
     ['Total points', points],
-    ['Bonus rounds won', Object.values(store.bonus ?? {}).filter((d) => d.won).length],
+    ['Bonus rounds won', [...Object.values(store.bonus ?? {}), ...Object.values(store.born ?? {})].filter((d) => d.won).length],
     ['Current streak', streak],
     ['Best streak', best],
   ];
@@ -1252,8 +1282,12 @@ const BADGES = [
 
 // Difficulty of a saved game's category ("bonus-science" is the Thinkers'
 // Thursday bonus round, so it takes the Scientists category's tier).
+// Holiday and birthday rounds aren't categories: their tier comes from themes.js.
+const THEMED_TIERS = { 'bonus-weekend': 'hard', 'bonus-born': 'medium' };
 function tierOf(categoryId) {
-  if (categoryId === 'bonus-weekend') return 'hard';
+  if (THEMED_TIERS[categoryId]) return THEMED_TIERS[categoryId];
+  const h = HOLIDAYS.find((x) => x.id && `bonus-${x.id}` === categoryId);
+  if (h) return h.tier ?? data.categories.find((c) => c.id === h.cat)?.tier;
   const id = String(categoryId ?? '').replace(/^bonus-/, '');
   return data.categories.find((c) => c.id === id)?.tier;
 }
@@ -1262,7 +1296,7 @@ function tierOf(categoryId) {
 function badgeGames() {
   const daily = Object.entries(store.days).map(([k, d]) => ({ k, d, kind: 'daily' }));
   const extras = Object.values(store.extra ?? {}).flatMap((byDay) => Object.entries(byDay).map(([k, d]) => ({ k, d, kind: 'extra' })));
-  const bonuses = Object.entries(store.bonus ?? {}).map(([k, d]) => ({ k, d, kind: 'bonus' }));
+  const bonuses = [...Object.entries(store.bonus ?? {}), ...Object.entries(store.born ?? {})].map(([k, d]) => ({ k, d, kind: 'bonus' }));
   return [...daily, ...extras, ...bonuses].filter(({ d }) => d?.done);
 }
 
