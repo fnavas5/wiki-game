@@ -56,6 +56,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `scripts/categories.mjs` | The list of categories and which Wikidata occupations belong to each. |
 | `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
+| `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
 During a game the live site only calls Wikipedia if the player reveals hint 1
@@ -198,6 +199,22 @@ shorter than 20 characters, or the site wasn't redeployed after changing it.
 Until the database is connected, the form politely tells players that reports
 aren't set up yet. The form doesn't work with `npm start` (that only serves the
 files); it works on Vercel, including in pull request previews.
+
+## Play stats (time between guesses, guesses before quitting)
+
+When a game ends (won, out of guesses, or quit), the page sends `/api/stats`
+how it ended, how many guesses were made, the seconds from picking a category
+to the first guess, and the seconds between guesses. The function only adds
+1 to daily counters in the same Upstash database (for example "a 12-second
+gap" or "quit after 3 guesses"); no row per game, puzzle, guess or IP address
+is kept. Counters delete themselves after 400 days.
+
+To see them, open `https://<your-site>.vercel.app/api/stats` and type the same
+`REPORTS_KEY` password as for reports (it signs in separately). It shows the
+median and mode of the time between guesses, time to first guess, guesses
+before quitting and guesses to win, for today, 7, 30, 90 or 365 days, plus
+won/lost/quit counts per mode (daily, extra, bonus, archive) and small
+histograms. Add `&format=json` for the raw numbers. Days are UTC.
 
 ## Trying it on your computer
 
