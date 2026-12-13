@@ -630,7 +630,8 @@ function renderResult(guesses) {
     challengeVerdict(),
     newBadgesBox(),
     el('pre', {}, grid),
-    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Three new categories at midnight.')),
+    key === TODAY ? nextPuzzleLine() : '',
     easyOffer(),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
@@ -641,6 +642,39 @@ function renderResult(guesses) {
       el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: () => openReport() }, 'Report a problem')),
     ),
   );
+}
+
+// ---- Streak and "next puzzle in" countdown -------------------------------------
+// Under a finished game of today: the daily streak (first pick only) and a
+// countdown to the next puzzle, which starts at local midnight.
+let countdownTimer = null;
+function untilMidnight() {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next - now;
+}
+function countdownText(ms) {
+  const mins = Math.ceil(ms / 60000);
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+function nextPuzzleLine() {
+  const streak = currentStreak();
+  const time = el('b', {}, countdownText(untilMidnight()));
+  const line = el('p', { class: 'result__next' },
+    streak ? `🔥 ${streak}-day streak · ` : '',
+    '⏰ Next puzzle in ', time);
+  clearInterval(countdownTimer);
+  countdownTimer = setInterval(() => {
+    if (!line.isConnected) { clearInterval(countdownTimer); return; }
+    if (todayKey() !== TODAY) {
+      clearInterval(countdownTimer);
+      line.replaceChildren('⏰ A new puzzle is ready. ', el('a', { href: './' }, 'Play it now'));
+      return;
+    }
+    time.textContent = countdownText(untilMidnight());
+  }, 20000);
+  return line;
 }
 
 // ---- Today's other categories -------------------------------------------------
@@ -1184,9 +1218,7 @@ function renderStats() {
     best = Math.max(best, run);
     prev = d.won ? n : null;
   }
-  const lastWin = wins.at(-1);
-  const today = puzzleNumber(TODAY);
-  if (lastWin && today - puzzleNumber(lastWin[0]) <= 1) streak = run;
+  streak = currentStreak();
   const rows = [
     ['Puzzles played', days.length],
     ['Wins', `${wins.length}${days.length ? ` (${Math.round((wins.length / days.length) * 100)}%)` : ''}`],
@@ -1198,6 +1230,19 @@ function renderStats() {
   $('#stats-table tbody').replaceChildren(...rows.map(([k, v]) => el('tr', {}, el('th', { scope: 'row', style: 'text-align:left' }, k), el('td', {}, String(v)))));
   renderDistribution(days);
   renderBadges();
+}
+
+// Current streak: consecutive daily wins (first pick only), ending today or
+// yesterday. 0 if the last daily game was lost or more than a day ago.
+function currentStreak() {
+  const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
+  let run = 0, prev = null;
+  for (const [k, d] of days) {
+    const n = puzzleNumber(k);
+    run = d.won ? (prev !== null && n === prev + 1 ? run + 1 : 1) : 0;
+    prev = d.won ? n : null;
+  }
+  return prev !== null && puzzleNumber(TODAY) - prev <= 1 ? run : 0;
 }
 
 // Guess distribution: how many wins took 1, 2, ... 7 guesses, plus losses.
