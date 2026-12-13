@@ -247,6 +247,14 @@ function bonusLink() {
 async function init() {
   const res = await fetch('data/people.json');
   data = await res.json();
+  // Show each person by their English Wikipedia article title, not their
+  // Wikidata label: labels are sometimes vandalised ("Niki pls" for Niki
+  // Lauda, "Andy Murray Bartoli") or odd ("Miley", "Αrda Güler" spelt with a
+  // Greek A, so typing "arda" found nothing). Search matches either one.
+  for (const p of data.people) {
+    const title = (p.wiki ?? '').replace(/\s*\([^)]*\)$/, '');
+    if (title && title !== p.name) { p.label = p.name; p.name = title; }
+  }
   peopleById = new Map(data.people.map((p) => [p.id, p]));
   store = load();
   key = TODAY;
@@ -1028,8 +1036,8 @@ function setupSearch() {
     const words = q.split(/\s+/);
     items = pool
       .filter((p) => !day.guesses.includes(p.id))
-      .map((p) => ({ p, n: normalize(p.name) }))
-      .filter(({ n }) => words.every((w) => n.includes(w)))
+      .map((p) => ({ p, n: normalize(p.name), alt: normalize(p.label ?? '') }))
+      .filter(({ n, alt }) => words.every((w) => n.includes(w)) || (alt && words.every((w) => alt.includes(w))))
       .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.localeCompare(b.n))
       .slice(0, MAX_SUGGESTIONS)
       .map(({ p }) => p);
