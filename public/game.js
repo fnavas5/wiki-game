@@ -830,7 +830,15 @@ function wrongCount(guesses) { return guesses.filter((g) => g.id !== answer.id).
 // The clues on offer for today's answer.
 function clueOptions() {
   const options = [{ key: 'first', icon: '📖', label: 'First line', after: HINT_AFTER }];
-  (answer.clues ?? []).forEach(([label, value], i) => options.push({ key: `c${i}`, icon: '💡', label, value, after: HINT_AFTER }));
+  // A clue whose value repeats an earlier one is left out (Lenny Kravitz's
+  // album and song are both "Are You Gonna Go My Way"): it would cost points
+  // and tell nothing new. Keys keep their place, so saved games still match.
+  const seen = new Set();
+  (answer.clues ?? []).forEach(([label, value], i) => {
+    const v = normalize(value);
+    if (!seen.has(v)) options.push({ key: `c${i}`, icon: '💡', label, value, after: HINT_AFTER });
+    seen.add(v);
+  });
   if (answer.image) options.push({ key: 'photo', icon: '📷', label: 'Blurred photo', after: HINT2_AFTER });
   return options;
 }
