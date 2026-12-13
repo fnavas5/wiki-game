@@ -247,6 +247,9 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 /* Hint: a button in the infobox. It flashes a few times when it unlocks. */
 .hint-note { display: block; margin-bottom: 0.4em; }
 .hint-button { margin: 0.2em 0 0.3em; }
+/* The clue menu: one button per clue the player can buy. */
+.clue-menu { display: block; text-align: left; }
+.infobox .clue-menu .hint-button { display: block; width: 100%; text-align: left; margin: 0 0 0.3em; }
 .hint-button.is-flashing { animation: hint-flash 0.7s ease-in-out 4; }
 @keyframes hint-flash {
   0%, 100% { background: var(--background-color-interactive); box-shadow: none; }
@@ -446,8 +449,12 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
   /* The hint button moves up beside "I quit" so new players spot it. */
   .infobox .hint-note, .infobox .hint-button { display: none; }
   #play .quit:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: 0; }
-  #play .quit__hint { display: inline; }
+  #play .quit__hint { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+  #play .quit__hint:has(.clue-menu) { flex-basis: 100%; }
   .quit__hint .hint-button { margin: 0; }
+  .quit__hint .clue-menu { flex-basis: 100%; display: flex; flex-direction: column; gap: 0.35rem; padding: 0.5em 0.6em; border: 1px solid var(--border-color-subtle); border-radius: var(--border-radius-base); background: var(--background-color-neutral-subtle); }
+  .quit__hint .clue-menu .hint-note { margin: 0; }
+  .quit__hint .clue-menu .hint-button { text-align: left; }
 
   /* Guesses as cards instead of the wide table */
   #play .table-wrap { display: none; }
@@ -520,7 +527,7 @@ a.category-card, a.category-card:visited { color: inherit; text-decoration: none
 a.category-card:hover { text-decoration: none; }
 .category-card.is-done { opacity: 0.75; }
 .more-categories__back { margin: 0.75rem 0 0; }
-/* Hints: the article's first line (name hidden) and a blurred photo */
+/* Clues: the article's first line (name hidden), who-they-are clues, and a blurred photo */
 .infobox__image { overflow: hidden; }
 .infobox__image img.is-blurred { filter: blur(14px); transform: scale(1.08); }
 .first-line { display: block; text-align: left; margin: 0.25em 0 0.5em; line-height: 1.45; }

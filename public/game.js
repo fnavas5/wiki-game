@@ -8,9 +8,9 @@ import { dailyPuzzle, puzzleNumber, pickAnswer, EPOCH } from './daily.js';
 const MAX_GUESSES = 7;
 const BONUS_GUESSES = 10; // the bonus round allows more guesses, so it's worth more points
 const IDLE_PROMPT_MS = 90 * 1000; // ask "too hard?" after this long without a guess
-const HINT_AFTER = 3; // hint 1 (the article's first line, name hidden) unlocks after this many wrong guesses
-const HINT2_AFTER = 5; // hint 2, the last one (a blurred photo), unlocks after this many
-const HINT_COST = 1; // each hint revealed takes this much off a win's score, before the category multiplier
+const HINT_AFTER = 3; // the clue menu opens after this many wrong guesses
+const HINT2_AFTER = 5; // the blurred photo, the strongest clue, waits until this many
+const HINT_COST = 1; // each clue bought takes this much off a win's score, before the category multiplier
 const STORAGE_KEY = 'people-puzzle-v1';
 
 const $ = (sel) => document.querySelector(sel);
@@ -381,11 +381,11 @@ function render() {
   $('#status').textContent = done
     ? ''
     : `${left} ${left === 1 ? 'guess' : 'guesses'} left.` +
-      (hintLevel() >= 2 ? '' : hintLevel() === 1
-        ? (guesses.length >= HINT2_AFTER ? ` One last hint is ready ${isSmallScreen() ? 'below' : 'in the infobox'}.` : ` A last hint unlocks after ${HINT2_AFTER} guesses.`)
-        : guesses.length >= HINT_AFTER
-          ? ` Stuck? You can reveal a hint ${isSmallScreen() ? 'below' : 'in the infobox'}.`
-          : ` A hint unlocks after ${HINT_AFTER} guesses.`);
+      (wrongCount(guesses) < HINT_AFTER
+        ? ` Clues unlock after ${HINT_AFTER} guesses.`
+        : clueOptions().some((o) => !hasClue(o.key) && clueReady(o, guesses))
+          ? ` Stuck? Pick a clue ${isSmallScreen() ? 'below' : 'in the infobox'}.`
+          : '');
 
   // Guess rows, plus empty rows for the guesses still to come
   const rows = $('#guess-rows');
@@ -406,7 +406,7 @@ function render() {
     rows.append(tr);
   });
   for (let i = guesses.length; i < maxGuesses && !done; i++) {
-    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER && !hintLevel() ? 'Hint unlocks before this guess' : i === HINT2_AFTER && guesses.length < HINT2_AFTER && hintLevel() < 2 ? 'Last hint unlocks before this guess' : '')));
+    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER ? 'Clues unlock before this guess' : i === HINT2_AFTER && guesses.length < HINT2_AFTER && answer.image && !hasClue('photo') ? 'The blurred photo unlocks before this guess' : '')));
   }
 
   renderCards(guesses, cellsFor);
@@ -480,14 +480,14 @@ function renderInfobox(guesses) {
   $('#ib-name').textContent = showAll ? answer.name : 'Mystery person';
   const img = $('#ib-image');
   const caption = $('#ib-caption');
-  const level = hintLevel();
-  const fresh = level > shownLevel; // fade in only what was just revealed
-  shownLevel = level;
+  const bought = boughtClues();
+  const fresh = bought.slice(shownCount); // fade in only what was just revealed
+  shownCount = bought.length;
 
-  // Photo: hidden until hint 2, blurred while playing, sharp once it's over.
+  // Photo: hidden until bought as a clue, blurred while playing, sharp once it's over.
   const alt = showAll ? answer.name : 'Blurred photo of the mystery person';
   const shown = img.querySelector('img');
-  if ((showAll || level >= 2) && answer.image) {
+  if ((showAll || hasClue('photo')) && answer.image) {
     const cls = showAll ? '' : 'is-blurred';
     if (shown?.getAttribute('src') === answer.image.src) { shown.alt = alt; shown.className = `fade-in is-loaded ${cls}`; }
     else img.replaceChildren(el('img', { class: `fade-in ${cls}`, src: answer.image.src, alt, onload: (e) => e.target.classList.add('is-loaded') }));
@@ -507,48 +507,59 @@ function renderInfobox(guesses) {
   }
   caption.dataset.state = '';
   const parts = [];
-  if (level >= 1 && day.firstLine === undefined && !loadingFirstLine) loadFirstLine(day, answer);
-  if (level >= 1) {
-    const line = day.firstLine === undefined ? 'Loading the first line…'
-      : day.firstLine || (answer.description ? cap(hideDates(answer.description)) : 'No first line available.');
-    const box = el('span', { class: `first-line${fresh && level === 1 ? ' fade-in' : ''}` }, el('b', {}, 'First line: '), line);
+  if (hasClue('first') && day.firstLine === undefined && !loadingFirstLine) loadFirstLine(day, answer);
+  // Bought clues, in the order they were bought (the photo shows up top).
+  for (const key of bought) {
+    const option = clueOptions().find((o) => o.key === key);
+    if (!option || key === 'photo') continue;
+    const text = key === 'first'
+      ? (day.firstLine === undefined ? 'Loading the first line…'
+        : day.firstLine || (answer.description ? cap(hideDates(answer.description)) : 'No first line available.'))
+      : option.value;
+    const box = el('span', { class: `first-line${fresh.includes(key) ? ' fade-in' : ''}` }, el('b', {}, `${option.label}: `), text);
     parts.push(box);
-    if (fresh && level === 1) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('is-loaded')));
+    if (fresh.includes(key)) requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('is-loaded')));
   }
-  if (level < 2) {
-    parts.push(
-      el('span', { class: 'hint-note' }, level === 0
-        ? 'Hint 1 shows the first line of the person\'s Wikipedia article, with the name hidden.'
-        : 'Hint 2, the last one, shows a blurred photo.',
-        ` Each hint costs ${HINT_COST * category.multiplier} ${HINT_COST * category.multiplier === 1 ? 'point' : 'points'} if you win.`),
-      hintButton(guesses),
-    );
-  }
+  const menu = clueMenu(guesses);
+  if (menu) parts.push(menu);
   caption.replaceChildren(...parts);
   renderInfoboxRows(known, values, labels, showAll);
 }
 
-// The "Reveal hint" button. Desktop shows it in the infobox; phones show it up
-// top beside the quit button (compact: true), since the infobox sits below the guesses there.
-function hintButton(guesses, { compact = false } = {}) {
-  const level = hintLevel();
-  const wrong = guesses.filter((g) => g.id !== answer.id).length;
-  const need = level === 0 ? HINT_AFTER : HINT2_AFTER;
-  const ready = wrong >= need;
+// The clue menu: once unlocked, players pick which clue to buy. Desktop shows
+// it in the infobox; on phones a "Get a clue" button beside quit opens the
+// same menu up there, since the infobox sits below the guesses.
+function clueMenu(guesses, { compact = false } = {}) {
+  if (day.done) return null;
+  const options = clueOptions().filter((o) => !hasClue(o.key));
+  if (!options.length) return null;
   const cost = HINT_COST * category.multiplier;
-  return el('button', {
-    class: `button button--quiet hint-button${ready && justGuessed && wrong === need ? ' is-flashing' : ''}`,
-    type: 'button',
-    disabled: !ready,
-    onclick: compact ? revealHintFromTop : revealHint,
-  }, ready
-    ? `💡 Reveal hint ${level + 1}${compact ? ` (−${cost} ${cost === 1 ? 'pt' : 'pts'})` : ''}`
-    : `💡 Hint ${level + 1} after ${need} guesses`);
+  const costText = `${cost} ${cost === 1 ? 'point' : 'points'}`;
+  const wrong = wrongCount(guesses);
+  const box = el('span', { class: 'clue-menu' });
+  if (wrong < HINT_AFTER) {
+    box.append(
+      el('span', { class: 'hint-note' }, `After ${HINT_AFTER} guesses you can buy clues about who this is. Each costs ${costText} if you win.`),
+      el('button', { class: 'button button--quiet hint-button', type: 'button', disabled: true }, `💡 Clues after ${HINT_AFTER} guesses`),
+    );
+    return box;
+  }
+  box.append(el('span', { class: 'hint-note' }, `Pick a clue. Each one costs ${costText} if you win.`));
+  const flash = justGuessed && wrong === HINT_AFTER;
+  for (const o of options) {
+    const ready = clueReady(o, guesses);
+    box.append(el('button', {
+      class: `button button--quiet hint-button${ready && flash ? ' is-flashing' : ''}`,
+      type: 'button',
+      disabled: !ready,
+      onclick: () => buyClue(o.key, { scroll: compact }),
+    }, ready ? `${o.icon} ${o.label}` : `${o.icon} ${o.label} after ${o.after} guesses`));
+  }
+  return box;
 }
 
-// Phones: reveal, then bring the infobox (where the hint appears) into view.
-function revealHintFromTop() {
-  revealHint();
+// Phones: after buying, bring the infobox (where the clue appears) into view.
+function scrollToInfobox() {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   $('#infobox').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
 }
@@ -565,10 +576,10 @@ function renderInfoboxRows(known, values, labels, showAll) {
   );
 }
 
-// " (−4 for hints)" after a win's points, when hints lowered them.
+// " (−4 for clues)" after a win's points, when clues lowered them.
 function hintCostText() {
   const cost = winPoints(day.guesses.length, 0) - day.points;
-  return cost > 0 ? ` (−${cost} for ${hintLevel() === 1 ? 'the hint' : 'hints'})` : '';
+  return cost > 0 ? ` (−${cost} for ${hintLevel() === 1 ? 'the clue' : 'clues'})` : '';
 }
 
 function renderResult(guesses) {
@@ -585,7 +596,7 @@ function renderResult(guesses) {
     ? `You got it in ${guesses.length}!${forFun() ? '' : ` +${day.points} points${hintCostText()}`}`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
   const shareText = `Daily people puzzle #${puzzleNumber(key)}${archive ? ' (archive)' : extra ? ' (extra)' : ''} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${maxGuesses}${forFun() ? '' : ` · ${day.points} points`}${hintLevel() ? ` · 💡 ${hintLevel()} ${hintLevel() === 1 ? 'hint' : 'hints'}` : ''}\n${grid}\n${location.origin}`;
+    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${maxGuesses}${forFun() ? '' : ` · ${day.points} points`}${hintLevel() ? ` · 💡 ${hintLevel()} ${hintLevel() === 1 ? 'clue' : 'clues'}` : ''}\n${grid}\n${location.origin}`;
 
   // Share: the phone's share sheet where there is one, otherwise copy.
   // The grid has colours only, never names, so it doesn't spoil the answer.
@@ -786,28 +797,53 @@ async function copyResult(text, btn) {
 }
 
 let justGuessed = false;
-// ---- Hints --------------------------------------------------------------------------
-// Two hints, only ever shown when asked for:
-//   1. after 3 wrong guesses: the first line of the person's Wikipedia article,
-//      with the name and dates hidden (fetched when revealed, then saved);
-//   2. after 5 wrong guesses, the last hint: a blurred photo (it stays blurred).
-// Older saved games used day.hint = true for the photo hint; treat that as both.
-let shownLevel = 0;
-// A win scores (guesses left + 1), minus HINT_COST for each hint revealed,
+// ---- Clues ----------------------------------------------------------------------
+// Clues are only ever shown when bought. After 3 wrong guesses the player can
+// pick any of these, in any order:
+//   - the first line of the person's Wikipedia article, with the name and
+//     dates hidden (fetched when bought, then saved);
+//   - up to 3 clues about who they are, which depend on the category: a film
+//     for an actor, a team for an athlete, an album for a singer, an office
+//     for a leader (people.json `clues`, made by scripts/clues.mjs);
+//   - after 5 wrong guesses, a blurred photo (it stays blurred).
+// day.clues lists the bought clues in order. Older saved games used
+// day.hints (1 = first line, 2 = first line and photo) or day.hint = true.
+let shownCount = 0;
+// A win scores (guesses left + 1), minus HINT_COST for each clue bought,
 // times the category multiplier. A win is always worth at least 1 × multiplier.
 function winPoints(guessCount, hints) {
   return Math.max(1, maxGuesses + 1 - guessCount - hints * HINT_COST) * category.multiplier;
 }
 
-function hintLevel() { return day.hints ?? (day.hint ? 2 : 0); }
+function boughtClues() {
+  if (day.clues) return day.clues;
+  const level = day.hints ?? (day.hint ? 2 : 0);
+  return ['first', 'photo'].slice(0, level);
+}
+function hasClue(key) { return boughtClues().includes(key); }
+function hintLevel() { return boughtClues().length; }
+function wrongCount(guesses) { return guesses.filter((g) => g.id !== answer.id).length; }
 
-function revealHint() {
-  const level = hintLevel();
-  if (day.done || level >= 2) return;
-  day.hints = level + 1;
+// The clues on offer for today's answer.
+function clueOptions() {
+  const options = [{ key: 'first', icon: '📖', label: 'First line', after: HINT_AFTER }];
+  (answer.clues ?? []).forEach(([label, value], i) => options.push({ key: `c${i}`, icon: '💡', label, value, after: HINT_AFTER }));
+  if (answer.image) options.push({ key: 'photo', icon: '📷', label: 'Blurred photo', after: HINT2_AFTER });
+  return options;
+}
+function clueReady(option, guesses) { return wrongCount(guesses) >= option.after; }
+
+function buyClue(key, { scroll = false } = {}) {
+  const guesses = day.guesses.map((id) => peopleById.get(id)).filter(Boolean);
+  const option = clueOptions().find((o) => o.key === key);
+  if (day.done || !option || hasClue(key) || !clueReady(option, guesses)) return;
+  day.clues = [...boughtClues(), key];
+  day.hints = day.clues.length; // kept for the "No help needed" badge
   day.hint = true;
+  clueMenuOpen = false;
   save();
   render();
+  if (scroll) scrollToInfobox();
 }
 
 let loadingFirstLine = false;
@@ -1190,7 +1226,7 @@ const BADGES = [
   { id: 'first-win', icon: '🎉', name: 'First win', desc: 'Win your first puzzle.' },
   { id: 'quick', icon: '⚡', name: 'Quick thinker', desc: 'Win in 3 guesses or fewer.' },
   { id: 'bullseye', icon: '🎯', name: 'Bullseye', desc: 'Get the mystery person on your first guess.' },
-  { id: 'no-hints', icon: '🧠', name: 'No help needed', desc: 'Win without revealing a hint.' },
+  { id: 'no-hints', icon: '🧠', name: 'No help needed', desc: 'Win without buying a clue.' },
   { id: 'hard', icon: '⛰️', name: 'Deep cut', desc: 'Win a Hard category.' },
   { id: 'full-set', icon: '🗂️', name: 'Full set', desc: 'Finish all three of a day\'s categories.' },
   { id: 'bonus', icon: '🎁', name: 'Bonus hunter', desc: 'Win a bonus round.' },
@@ -1302,6 +1338,7 @@ function showBadges() {
 // the win streak ends) and opens the report form pre-filled with
 // "This was too hard", so we learn which puzzles are too hard.
 let quitArmed = false, quitArmTimer = null, idlePrompt = false, idleTimer = null;
+let clueMenuOpen = false; // phones: the clue menu beside quit is open
 
 function resetIdleTimer() {
   clearTimeout(idleTimer);
@@ -1334,8 +1371,21 @@ function renderQuit() {
       giveUp();
     },
   }, quitArmed ? 'Are you sure? Press again to see the answer' : 'This is too hard. I quit');
-  // Phones only (CSS hides it on desktop): the hint button sits up here, beside quit.
-  const hint = hintLevel() < 2 ? el('span', { class: 'quit__hint' }, hintButton(day.guesses.map((id) => peopleById.get(id)).filter(Boolean), { compact: true })) : '';
+  // Phones only (CSS hides it on desktop): a "Get a clue" button sits up
+  // here, beside quit, and opens the clue menu.
+  const guesses = day.guesses.map((id) => peopleById.get(id)).filter(Boolean);
+  const left = clueOptions().filter((o) => !hasClue(o.key));
+  const ready = wrongCount(guesses) >= HINT_AFTER;
+  const cost = HINT_COST * category.multiplier;
+  const hint = left.length ? el('span', { class: 'quit__hint' },
+    el('button', {
+      class: `button button--quiet hint-button${ready && justGuessed && wrongCount(guesses) === HINT_AFTER ? ' is-flashing' : ''}`,
+      type: 'button',
+      disabled: !ready,
+      'aria-expanded': String(clueMenuOpen),
+      onclick: () => { clueMenuOpen = !clueMenuOpen; renderQuit(); },
+    }, ready ? `💡 Get a clue (−${cost} ${cost === 1 ? 'pt' : 'pts'} each)` : `💡 Clues after ${HINT_AFTER} guesses`),
+    clueMenuOpen && ready ? clueMenu(guesses, { compact: true }) : '') : '';
   if (idlePrompt) {
     box.replaceChildren(el('div', { class: 'quit__prompt', role: 'status' },
       el('span', {}, 'Is this one too hard? ',),
