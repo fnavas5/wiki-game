@@ -339,7 +339,9 @@ function showChooser() {
 }
 
 function startCategory(categoryId, isNew) {
-  category = bonus ? bonusCategory(key) : data.categories.find((c) => c.id === categoryId);
+  // A daily category is labelled and scored by that day's answer (daily.js).
+  category = bonus ? bonusCategory(key)
+    : dailyPuzzle(data, key).find((x) => x.category.id === categoryId)?.category ?? data.categories.find((c) => c.id === categoryId);
   if (!category) { delete book()[key]; save(); return showChooser(); }
   // The answer comes from the fixed daily schedule in people.json. Once a
   // player starts, their answer is also saved, so it never changes for them.
@@ -349,7 +351,7 @@ function startCategory(categoryId, isNew) {
   // never the mystery person (so players can type whoever they think of).
   pool = [...new Set([...category.people, ...(category.alsoGuessable ?? [])])].map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
-    day = book()[key] = { category: category.id, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
+    day = book()[key] = { category: category.id, tier: category.tier, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
     day.startedAt = Date.now(); // for the anonymous play stats (see sendPlayStats)
     if (challenge?.cat === categoryId) day.challenge = challenge.friend;
     save();
@@ -1267,7 +1269,7 @@ function badgesMet() {
   if (wins.some(({ d }) => d.guesses.length <= 3)) met.add('quick');
   if (wins.some(({ d }) => d.guesses.length === 1)) met.add('bullseye');
   if (wins.some(({ d }) => !(d.hints ?? (d.hint ? 2 : 0)))) met.add('no-hints');
-  if (wins.some(({ d }) => tierOf(d.category) === 'hard')) met.add('hard');
+  if (wins.some(({ d }) => (d.tier ?? tierOf(d.category)) === 'hard')) met.add('hard');
   if (wins.some(({ kind }) => kind === 'bonus')) met.add('bonus');
   if (wins.some(({ kind, d }) => kind === 'bonus' && d.category === 'bonus-weekend')) met.add('weekend');
   // Full set: the day's first pick plus both other categories, all finished.
