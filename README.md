@@ -52,6 +52,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | --- | --- |
 | `public/` | The whole website. These files are what gets hosted. |
 | `public/index.html`, `style.css`, `game.js` | The page, its wiki-style look, and the game logic. |
+| `api/preview.js`, `api/og.js` | Link previews for shared links: the tags and the picture (see below). |
 | `public/data/people.json` | The people and categories the game uses. Made by the build script. |
 | `scripts/categories.mjs` | The list of categories and which Wikidata occupations belong to each. |
 | `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
@@ -199,6 +200,24 @@ shorter than 20 characters, or the site wasn't redeployed after changing it.
 Until the database is connected, the form politely tells players that reports
 aren't set up yet. The form doesn't work with `npm start` (that only serves the
 files); it works on Vercel, including in pull request previews.
+
+## Link previews (iMessage, WhatsApp, X...)
+
+When someone pastes a link to the game into a chat, the app fetches the page to
+build a preview card. Those preview fetchers (not players) are sent to
+`api/preview.js` by a rule in `vercel.json`, which fills in the preview tags for
+that puzzle: today's three categories for the plain address, or the category
+and the friend's guess count for a challenge link (`?day=…&cat=…&friend=3`).
+The picture comes from `api/og.js`. Previews never show the answer.
+
+Players always get the plain page, so this can't slow the game down. Preview
+fetchers don't know the reader's time zone, so "today" in a preview is the UTC
+date; links shared from the game name their day, so those are exact. Pictures
+are cached by Vercel, so the functions rarely run.
+
+To look at a picture, open `/api/og?day=2026-12-13&cat=sport&friend=3` on the
+site. To see the tags a chat app gets, run
+`curl -A WhatsApp/2 https://<your site>/ | grep og:`.
 
 ## Play stats (time between guesses, guesses before quitting)
 

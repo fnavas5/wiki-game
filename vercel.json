@@ -2,5 +2,16 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "",
   "outputDirectory": "public",
-  "cleanUrls": true
+  "cleanUrls": true,
+  "functions": {
+    "api/preview.js": { "includeFiles": "public/{index.html,daily.js,data/people.json}" },
+    "api/og.js": { "includeFiles": "public/{daily.js,data/people.json}" }
+  },
+  "rewrites": [
+    {
+      "source": "/",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|Slackbot|Discordbot|TelegramBot|LinkedInBot|Pinterest|redditbot|SkypeUriPreview|Iframely|Embedly|Bluesky|Mastodon|vkShare).*" }],
+      "destination": "/api/preview"
+    }
+  ]
 }
