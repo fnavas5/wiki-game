@@ -105,7 +105,10 @@ export function mainCategory(p) {
   const ruler = p.occupations.some((o) => RULER_JOBS.has(o)) ||
     /\b(king|queen|emperor|empress|sultan|monarch|shah|emir|tsar|pharaoh)\b/.test(normalise(p.description ?? ""));
   if (best.id === "world-leaders" && (old || ruler)) return "rulers";
-  if (best.id === "rulers" && !old && !ruler) return "world-leaders";
+  // Military commanders stay in Rulers of history whatever their era:
+  // Rommel isn't a world leader.
+  const military = /\b(general(?! secretary)|field marshal|marshal|admiral|commander|warlord|military)\b/.test(normalise(p.description ?? ""));
+  if (best.id === "rulers" && !old && !ruler && !military) return "world-leaders";
   return best.id;
 }
 
