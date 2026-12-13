@@ -47,7 +47,15 @@ function mainOccupation(person, category) {
   return person.known?.[0] ?? category.mainOccupations.find((o) => person.occupations.includes(o)) ?? person.occupations[0];
 }
 // The jobs that count as someone's main work for a green occupation tile.
-function mainJobs(person) { return person.known ?? person.occupations; }
+// People without a known job (Michael Faraday, "British scientist") use the
+// category's jobs they have (physicist, chemist, inventor), so a guess who is
+// a writer isn't green just because Faraday once wrote a book. Only if none
+// of those fit does every listed job count.
+function mainJobs(person, category) {
+  if (person.known) return person.known;
+  const inCategory = category.mainOccupations.filter((o) => person.occupations.includes(o));
+  return inCategory.length ? inCategory : person.occupations;
+}
 function lifeStatus(p) { return p.died == null ? 'Living' : `Died ${formatYear(p.died)}`; }
 function formatYear(y) { return y < 0 ? `${-y} BC` : String(y); }
 // Phones and narrow windows (matches the 720px breakpoint in style.css)
@@ -146,7 +154,7 @@ function compare(guess, answer, category) {
   const occ = mainOccupation(guess, category);
   cells.occupation = {
     text: occ,
-    state: mainJobs(answer).includes(occ)
+    state: mainJobs(answer, category).includes(occ)
       ? 'match'
       : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
     why: answer.occupations.includes(occ)
@@ -474,7 +482,7 @@ function renderInfobox(guesses) {
     born: formatYear(answer.born),
     gender: answer.gender,
     country: answer.country,
-    occupation: answer.occupations.slice(0, 3).join(', '),
+    occupation: mainJobs(answer, category).slice(0, 3).join(', '), // what they're known for, not Wikidata's first three
     status: lifeStatus(answer),
     languages: `${answer.sitelinks} Wikipedias`,
   };
