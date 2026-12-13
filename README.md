@@ -147,6 +147,27 @@ If you are re-running only to tune settings, `USE_CACHE=1 npm run build-data`
 reuses the last Wikidata download (saved in `.cache/`) and only redoes the
 ranking.
 
+## Daily reminders (push notifications)
+
+After a finished daily game, players can turn on a reminder at an hour they
+pick. On iPhone and iPad this only works once the game is on the home screen
+(iOS 16.4 or later). `api/push.js` stores each device's push address, time
+zone and hour in the same Upstash Redis database as reports;
+`.github/workflows/daily-reminders.yml` calls it every hour to send the ones
+that are due. The push has no content: `public/sw.js` writes the notification.
+
+Setup, once:
+
+1. In Vercel → Project → Settings → Environment Variables, add
+   `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (a key pair from
+   `npx web-push generate-vapid-keys`, or any P-256 key pair in base64url).
+   Keep the private key secret, and don't change the pair later: existing
+   reminders would stop working until players turn them on again.
+2. The hourly job reuses the `SITE_URL` and `REPORTS_KEY` repository secrets
+   from the reports storage check.
+
+Until the keys are set, the reminder box shows an error and nothing is stored.
+
 ## Collecting problem reports
 
 Every page has a **Report a problem** link. Players pick a type (wrong fact,

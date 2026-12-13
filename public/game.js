@@ -635,6 +635,7 @@ function renderResult(guesses) {
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
     installOffer(),
+    reminderBox(),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -1581,6 +1582,101 @@ function fillInstallOffer(box) {
       el('li', {}, 'Tap the ', el('b', {}, 'Share'), ' button ', el('span', { class: 'install-offer__share', 'aria-hidden': 'true' }, '⎙'), ' in Safari\'s toolbar.'),
       el('li', {}, 'Choose ', el('b', {}, 'Add to Home Screen'), '. You may need to scroll down to find it.')) : '',
     el('p', { class: 'install-offer__actions' }, addBtn, ' ', notNow),
+  );
+}
+
+// ---- Daily reminders ------------------------------------------------------------
+// Opt-in push notification at an hour the player picks (api/push.js, sw.js).
+// iPhones and iPads only allow it once the game is on the home screen, so
+// there the install offer above comes first. The choice is remembered here:
+// { hour } when on, 'dismissed' after "Not now".
+const REMINDER_KEY = 'people-puzzle-reminder';
+const REMINDER_HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+
+function reminderState() {
+  try { const v = localStorage.getItem(REMINDER_KEY); return v === 'dismissed' ? v : JSON.parse(v); } catch { return null; }
+}
+function setReminderState(v) {
+  try { v == null ? localStorage.removeItem(REMINDER_KEY) : localStorage.setItem(REMINDER_KEY, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* ignore */ }
+}
+function remindersSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && (!isIOS() || isInstalled());
+}
+function hourText(h) {
+  return new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+function reminderBox() {
+  if (bonus || extra || key !== TODAY || !remindersSupported()) return '';
+  const state = reminderState();
+  if (state === 'dismissed') return '';
+  const box = el('div', { class: 'install-offer reminder', id: 'reminder' });
+  fillReminderBox(box, state);
+  return box;
+}
+
+async function pushCall(body) {
+  const res = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
+}
+function urlKey(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+async function turnOnReminder(hour) {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('blocked');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const res = await fetch('/api/push');
+    if (!res.ok) throw new Error('Reminders are not set up yet');
+    const { publicKey } = await res.json();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlKey(publicKey) });
+  }
+  await pushCall({ action: 'subscribe', endpoint: sub.endpoint, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, hour });
+  setReminderState({ hour });
+}
+async function turnOffReminder() {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    await pushCall({ action: 'unsubscribe', endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  setReminderState(null);
+}
+
+function fillReminderBox(box, state, message = '') {
+  const on = state && typeof state === 'object';
+  const picker = el('select', { class: 'reminder__hour', 'aria-label': 'Reminder time' },
+    ...REMINDER_HOURS.map((h) => el('option', { value: h, selected: h === (on ? state.hour : 9) ? 'selected' : false }, hourText(h))));
+  const busy = (fn) => async (e) => {
+    e.target.disabled = true;
+    try { await fn(); }
+    catch (err) {
+      const blocked = err.message === 'blocked' || Notification.permission === 'denied';
+      fillReminderBox(box, reminderState(), blocked
+        ? 'Notifications are blocked for this site. You can allow them in your browser or phone settings, then try again.'
+        : `Sorry, that didn't work (${err.message}). Please try again later.`);
+    }
+  };
+  const save = el('button', { class: 'button', type: 'button', onclick: busy(async () => {
+    const hour = Number(picker.value);
+    await turnOnReminder(hour);
+    fillReminderBox(box, { hour }, `Done. You'll get a reminder each day at ${hourText(hour)}.`);
+  }) }, on ? 'Change time' : '🔔 Remind me');
+  const off = el('button', { class: 'button button--quiet', type: 'button', onclick: busy(async () => {
+    await turnOffReminder();
+    fillReminderBox(box, null, 'Reminders are off.');
+  }) }, 'Turn off');
+  const notNow = el('button', { class: 'button button--quiet', type: 'button', onclick: () => { setReminderState('dismissed'); box.remove(); } }, 'Not now');
+
+  box.replaceChildren(
+    el('h3', { class: 'install-offer__title' }, on ? '🔔 Daily reminder is on' : 'Get a daily reminder?'),
+    el('p', { class: 'category-card__meta' }, on
+      ? `You'll get a notification each day at ${hourText(state.hour)}. You can change the time or turn it off here.`
+      : 'A notification when the new puzzle is ready, once a day at the time you pick. No account needed, and you can turn it off any time.'),
+    el('p', { class: 'install-offer__actions' }, el('label', { class: 'reminder__label' }, 'At ', picker), ' ', save, ' ', on ? off : notNow),
+    message ? el('p', { class: 'reminder__message', role: 'status' }, message) : '',
   );
 }
 
