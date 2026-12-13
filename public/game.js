@@ -247,6 +247,14 @@ function bonusLink() {
 async function init() {
   const res = await fetch('data/people.json');
   data = await res.json();
+  // Show each person by their English Wikipedia article title, not their
+  // Wikidata label: labels are sometimes vandalised ("Niki pls" for Niki
+  // Lauda, "Andy Murray Bartoli") or odd ("Miley", "Αrda Güler" spelt with a
+  // Greek A, so typing "arda" found nothing). Search matches either one.
+  for (const p of data.people) {
+    const title = (p.wiki ?? '').replace(/\s*\([^)]*\)$/, '');
+    if (title && title !== p.name) { p.label = p.name; p.name = title; }
+  }
   peopleById = new Map(data.people.map((p) => [p.id, p]));
   store = load();
   key = TODAY;
@@ -1049,13 +1057,15 @@ function setupSearch() {
     const q = normalize(input.value.trim());
     if (!q) return close();
     const words = q.split(/\s+/);
-    const named = pool.map((p) => ({ p, n: normalize(p.name) }));
+    // The shown name or the Wikidata label (see init) may match.
+    const named = pool.map((p) => ({ p, n: normalize(p.name), alt: normalize(p.label ?? '') }));
     const fresh = named.filter(({ p }) => !day.guesses.includes(p.id));
     const rank = (list) => list
       .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.localeCompare(b.n))
       .slice(0, MAX_SUGGESTIONS)
       .map(({ p }) => p);
-    items = rank(fresh.filter(({ n }) => words.every((w) => n.includes(w))));
+    const exact = ({ n, alt }) => words.every((w) => n.includes(w)) || (alt && words.every((w) => alt.includes(w)));
+    items = rank(fresh.filter(exact));
     // Nothing matches exactly: offer names one typo away ("robin wiliams").
     let typo = false;
     if (!items.length) {
@@ -1065,7 +1075,7 @@ function setupSearch() {
     // Still nothing: say so, and say when it's someone already guessed
     // (before, "No one called that" made players think they had it wrong).
     const already = items.length ? null
-      : named.find(({ p, n }) => day.guesses.includes(p.id) && words.every((w) => n.includes(w)))?.p;
+      : named.find((x) => day.guesses.includes(x.p.id) && exact(x))?.p;
     const row = (p, i) => el('li', { id: `sugg-${i}`, class: 'search__item', role: 'option', 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); choose(p); } },
       el('span', { class: 'search__item-name' }, p.name),
       el('span', { class: 'search__item-desc' }, hideDates(p.description)),
