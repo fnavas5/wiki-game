@@ -959,6 +959,8 @@ window.addEventListener('resize', closeTip);
 document.addEventListener('scroll', (e) => { if (tip && e.target !== document && e.target.contains?.(tip.cell)) closeTip(); }, true);
 
 // ---- Search (typeahead) ------------------------------------------------------
+// Kept small on purpose: a long list let players browse candidates after one letter.
+const MAX_SUGGESTIONS = 3;
 function normalize(s) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
@@ -988,7 +990,7 @@ function setupSearch() {
       .map((p) => ({ p, n: normalize(p.name) }))
       .filter(({ n }) => words.every((w) => n.includes(w)))
       .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.localeCompare(b.n))
-      .slice(0, 8)
+      .slice(0, MAX_SUGGESTIONS)
       .map(({ p }) => p);
     menu.replaceChildren(
       ...(items.length
