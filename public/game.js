@@ -210,24 +210,24 @@ function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date
 let bonus = false;
 let maxGuesses = MAX_GUESSES;
 const THEMES = {
-  1: { cat: 'music', name: 'Musicians Monday' },
-  2: { cat: 'sport', name: 'Sports Tuesday' },
-  3: { cat: 'arts', name: 'Writers\' Wednesday' },
-  4: { cat: 'science', name: 'Thinkers\' Thursday' },
-  5: { cat: 'screen', name: 'Film Friday' },
+  1: { cat: 'musicians', name: 'Musicians Monday' },
+  2: { cat: 'sports', name: 'Sports Tuesday' },
+  3: { cat: 'writers', name: 'Writers\' Wednesday' },
+  4: { cat: 'scientists', name: 'Thinkers\' Thursday' },
+  5: { cat: 'movies', name: 'Film Friday' },
 };
 function bonusCategory(k) {
   const theme = THEMES[dateOf(k).getDay()];
   const base = theme && data.categories.find((c) => c.id === theme.cat);
   if (base) return { ...base, id: `bonus-${base.id}`, name: theme.name, themeOf: base.name, bonus: true };
   // Weekend challenge: the least-viewed quarter of everyone in the game.
-  const ids = new Set(data.categories.flatMap((c) => c.people));
+  const ids = new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.people));
   const people = data.people.filter((p) => ids.has(p.id)).sort((a, b) => (a.views ?? 0) - (b.views ?? 0));
   return {
     id: 'bonus-weekend', name: 'Weekend challenge', themeOf: 'least-known people in the game',
     tier: 'hard', multiplier: 4, bonus: true, weekend: true,
     people: people.slice(0, Math.max(50, Math.floor(people.length / 4))).map((p) => p.id),
-    mainOccupations: [...new Set(data.categories.flatMap((c) => c.mainOccupations))],
+    mainOccupations: [...new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.mainOccupations))],
   };
 }
 function bonusAnswer(cat, k) {
