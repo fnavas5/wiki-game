@@ -58,6 +58,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
+| `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
 During a game the live site only calls Wikipedia if the player reveals hint 1
@@ -234,6 +235,17 @@ median and mode of the time between guesses, time to first guess, guesses
 before quitting and guesses to win, for today, 7, 30, 90 or 365 days, plus
 won/lost/quit counts per mode (daily, extra, bonus, archive) and small
 histograms. Add `&format=json` for the raw numbers. Days are UTC.
+
+## Putting the puzzle on other sites
+
+`/embed` (linked in the footer as "Put the puzzle on your site") gives bloggers
+an `<iframe>` code for `/widget`, a small card with today's three categories
+(light or dark) that opens the game in a new tab. Newsletters can't run
+iframes, so the same page also gives a plain HTML or text link with that day's
+categories. The card reads `/api/today` (category names only, never answers;
+cached for an hour) instead of the 3.5 MB `people.json`. Links carry
+`?ref=embed` or `?ref=newsletter`, which the game ignores but Vercel Analytics
+can count.
 
 ## Trying it on your computer
 
