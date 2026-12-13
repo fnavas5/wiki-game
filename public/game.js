@@ -348,6 +348,7 @@ function startCategory(categoryId, isNew) {
   pool = category.people.map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
     day = book()[key] = { category: category.id, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
+    day.startedAt = Date.now(); // for the anonymous play stats (see sendPlayStats)
     if (challenge?.cat === categoryId) day.challenge = challenge.friend;
     save();
   }
@@ -846,6 +847,7 @@ function redactFirstLine(html, person) {
 function makeGuess(person) {
   if (day.done || day.guesses.includes(person.id)) return;
   day.guesses.push(person.id);
+  (day.times ??= []).push(Date.now());
   idlePrompt = false;
   resetIdleTimer();
   justGuessed = true;
@@ -856,6 +858,7 @@ function makeGuess(person) {
     day.done = true; day.won = false; day.points = 0;
   }
   save();
+  if (day.done) sendPlayStats(day.won ? 'won' : 'lost');
   if (day.done && !forFun()) newBadges = awardBadges();
   render();
   if (day.done) $('#result').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1350,10 +1353,12 @@ function renderQuit() {
 
 function giveUp() {
   if (day.done) return;
+  const via = idlePrompt ? 'idle' : 'button';
   quitArmed = false; idlePrompt = false;
   clearTimeout(quitArmTimer); clearTimeout(idleTimer);
   day.done = true; day.won = false; day.gaveUp = true; day.points = 0;
   save();
+  sendPlayStats('quit', via);
   if (!forFun()) newBadges = awardBadges();
   render();
   $('#result').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1427,6 +1432,32 @@ function setupReports() {
       send.disabled = false;
     }
   });
+}
+
+// ---- Anonymous play stats ---------------------------------------------------------
+// When a game ends, sends how it ended, how many guesses were made, and the
+// seconds between guesses to /api/stats, which only adds them to daily totals
+// (see privacy.html). Nothing that identifies the player or the puzzle is sent.
+// Sent once per game; games started before this existed send no times.
+function sendPlayStats(outcome, via) {
+  if (day.statsSent) return;
+  day.statsSent = true;
+  save();
+  const t = day.times?.length === day.guesses.length ? day.times : null;
+  const payload = {
+    outcome,
+    via,
+    mode: bonus ? 'bonus' : extra ? 'extra' : archive ? 'archive' : 'daily',
+    guesses: day.guesses.length,
+    first: t && day.startedAt ? (t[0] - day.startedAt) / 1000 : null,
+    gaps: t ? t.slice(1).map((x, i) => (x - t[i]) / 1000) : [],
+  };
+  try {
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    if (!navigator.sendBeacon?.('/api/stats', blob)) {
+      fetch('/api/stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), keepalive: true }).catch(() => {});
+    }
+  } catch { /* stats are optional; never break the game */ }
 }
 
 // ---- Helpers -----------------------------------------------------------------
