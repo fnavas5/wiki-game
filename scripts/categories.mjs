@@ -46,6 +46,8 @@ export const CATEGORIES = [
       "television presenter", "presenter", "television host", "talk show host",
       "host", "media personality", "television personality", "reality television",
       "reality", "chef", "broadcaster", "television actor", "television actress",
+      "tv personality", "television journalist", "radio personality", "news anchor",
+      "illusionist", "magician", "puppeteer", "stunt performer",
     ],
   },
   {
@@ -59,7 +61,10 @@ export const CATEGORIES = [
       Q130857: "disc jockey",
       Q183945: "record producer",
     },
-    keywords: ["musician", "jazz", "trumpeter", "saxophonist", "dj", "disc jockey", "record producer", "reggae"],
+    keywords: [
+      "musician", "jazz", "trumpeter", "saxophonist", "dj", "disc jockey", "record producer", "reggae",
+      "music producer", "operatic", "tenor", "soprano", "baritone", "keyboardist", "sitar",
+    ],
   },
   {
     id: "pop",
@@ -101,7 +106,7 @@ export const CATEGORIES = [
     family: "pop",
     minSitelinks: 30,
     occupations: { Q245068: "comedian", Q18545066: "stand-up comedian" },
-    keywords: ["comedian", "comic", "stand-up", "comedienne"],
+    keywords: ["comedian", "comic", "stand-up", "comedienne", "entertainer", "humorist"],
   },
   {
     id: "internet",
@@ -114,7 +119,8 @@ export const CATEGORIES = [
       Q15077007: "podcaster",
       Q2906862: "influencer",
     },
-    keywords: ["youtuber", "streamer", "influencer", "podcaster", "internet personality", "content creator", "twitch"],
+    keywords: ["youtuber", "streamer", "influencer", "podcaster", "internet personality", "content creator", "twitch",
+      "commentator", "pundit", "internet celebrity"],
   },
   {
     id: "directors",
@@ -150,6 +156,9 @@ export const CATEGORIES = [
       "tennis", "racing driver", "driver", "formula one", "boxer", "golfer", "sprinter",
       "athlete", "runner", "swimmer", "cyclist", "wrestler", "fighter", "cricketer",
       "gymnast", "skater", "chess", "olympic", "skier", "martial-artist", "kickboxer",
+      "cricket", "athletics", "vaulter", "javelin", "thrower", "jumper", "decathlete", "hurdler",
+      "bodybuilder", "diver", "racer", "motorcycle", "boxing", "wrestling", "skydiver",
+      "snooker", "darts", "jockey", "weightlifter", "fencer", "surfer", "sports executive",
     ],
   },
   {
@@ -160,7 +169,10 @@ export const CATEGORIES = [
       Q937857: "association football player",
       Q628099: "association football coach",
     },
-    keywords: ["footballer", "association football", "football manager", "soccer", "football player", "football coach"],
+    keywords: [
+      "footballer", "association football", "football manager", "soccer", "football player", "football coach",
+      "football pundit", "football administrator", "goalkeeper",
+    ],
   },
   {
     id: "us-sports",
@@ -212,6 +224,8 @@ export const CATEGORIES = [
     keywords: [
       "king", "queen", "emperor", "empress", "monarch", "pharaoh", "sultan", "tsar", "czar",
       "ruler", "shah", "caliph", "dynasty", "general", "dictator", "conqueror", "khan",
+      "field marshal", "marshal", "admiral", "military commander", "cavalry commander", "naval commander",
+      "warlord", "samurai", "military officer",
     ],
   },
   {
@@ -229,6 +243,8 @@ export const CATEGORIES = [
     keywords: [
       "business", "businessman", "businesswoman", "entrepreneur", "magnate", "investor",
       "co-founder", "executive", "ceo", "billionaire", "industrialist", "tycoon",
+      "financier", "banker", "mogul", "publisher", "real estate developer", "philanthropist",
+      "promoter", "impresario", "media proprietor",
     ],
   },
   // ---- Knowledge --------------------------------------------------------------
@@ -251,6 +267,8 @@ export const CATEGORIES = [
       "physicist", "chemist", "mathematician", "scientist", "inventor", "biologist",
       "astronomer", "physician", "engineer", "naturalist", "psychologist", "geneticist",
       "astrophysicist", "cosmologist", "neurologist", "physiologist",
+      "primatologist", "anthropologist", "statistician", "researcher",
+      "game designer", "nursing",
     ],
   },
   {
@@ -275,7 +293,11 @@ export const CATEGORIES = [
       Q42973: "architect",
       Q36834: "composer",
     },
-    keywords: ["painter", "sculptor", "artist", "architect", "composer", "printmaker"],
+    keywords: [
+      "painter", "sculptor", "artist", "architect", "composer", "printmaker",
+      "fashion designer", "couturier", "cartoonist", "muralist", "surrealist", "illustrator",
+      "conductor", "classical pianist", "violinist", "cellist", "ballet dancer",
+    ],
   },
   {
     id: "thinkers",
@@ -286,7 +308,11 @@ export const CATEGORIES = [
       Q188094: "economist",
       Q1234713: "theologian",
     },
-    keywords: ["philosopher", "economist", "theologian", "thinker", "theorist", "sociologist", "linguist"],
+    keywords: [
+      "philosopher", "economist", "theologian", "thinker", "theorist", "sociologist", "linguist",
+      "reformer", "psychiatrist", "evangelist", "occultist", "esotericist", "mystic", "seer", "astrologer", "behaviorist",
+      "psychoanalyst", "imam", "guru", "yogi", "cleric",
+    ],
   },
   {
     id: "explorers",
@@ -297,7 +323,10 @@ export const CATEGORIES = [
       Q11631: "astronaut",
       Q9149093: "mountaineer",
     },
-    keywords: ["explorer", "astronaut", "cosmonaut", "navigator", "mountaineer", "aviator", "aviatrix"],
+    keywords: [
+      "explorer", "astronaut", "cosmonaut", "navigator", "mountaineer", "aviator", "aviatrix",
+      "pioneer", "frontiersman", "conquistador", "privateer", "climber",
+    ],
   },
   // ---- Catch-all --------------------------------------------------------------
   // Famous people whose fame doesn't come from a job: first ladies, royals who
@@ -341,6 +370,9 @@ export const CATEGORY_FIXES = {
   Q43274: "rulers", // Charles III
   Q39444: "football", // Ronaldinho (his description has a typo)
   Q8027: "figures", // Martin Luther King Jr.
+  Q762: "artists", // Leonardo da Vinci (a "polymath")
+  Q307: "scientists", // Galileo Galilei (a "polymath")
+  Q2042: "world-leaders", // Charles de Gaulle (a general, but known as president)
   Q302: "none", // Jesus
   Q9458: "none", // Muhammad
   Q9441: "none", // Gautama Buddha
