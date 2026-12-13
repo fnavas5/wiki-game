@@ -365,6 +365,16 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 /* Menu button for the page tabs: phones only (see Small screens) */
 .menu-button { display: none; }
 
+/* Donate link: right end of the top bar on wide screens, in the ☰ menu on phones */
+.donate-link {
+  margin-left: auto; flex: none; white-space: nowrap; font-size: 0.875rem;
+  color: var(--color-subtle);
+}
+.donate-link:visited { color: var(--color-subtle); }
+.donate-link::before { content: "♥ "; color: #d73333; }
+.tab--donate { display: none; text-decoration: none; }
+.tab--donate:visited { color: var(--color-subtle); }
+
 /* ---- Small screens ------------------------------------------------------ */
 @media (max-width: 720px) {
   .site-header__inner { flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 1rem; }
@@ -398,6 +408,8 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
   }
   .menu-button[aria-expanded="true"] { background: var(--background-color-interactive); }
   .tabs { display: none; }
+  .donate-link { display: none; }
+  .tabs.is-open .tab--donate { display: block; }
   .tabs.is-open {
     display: flex; flex-direction: column; justify-content: flex-start;
     position: fixed; z-index: 30; top: var(--menu-top, 3.5rem); right: 0.5rem;

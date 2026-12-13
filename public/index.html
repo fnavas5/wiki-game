@@ -45,6 +45,8 @@
                aria-controls="suggestions" aria-autocomplete="list">
         <ul id="suggestions" class="search__menu" role="listbox" hidden></ul>
       </div>
+      <a class="donate-link" href="https://donate.wikimedia.org/"
+         target="_blank" rel="noopener">Donate to Wikipedia</a>
       <!-- Phones only: the page tabs move into this menu -->
       <button class="menu-button" id="menu-button" type="button" aria-label="Menu"
               aria-expanded="false" aria-controls="page-menu">
@@ -65,6 +67,9 @@
           <button class="tab" role="tab" aria-selected="false" data-tab="archive">Past puzzles</button>
           <button class="tab" role="tab" aria-selected="false" data-tab="stats">Your stats</button>
           <button class="tab tab--action" type="button" id="report-open">Report a problem</button>
+          <!-- Phones only: the header donate link moves into the menu -->
+          <a class="tab tab--action tab--donate" href="https://donate.wikimedia.org/"
+             target="_blank" rel="noopener">Donate to Wikipedia</a>
         </div>
       </nav>
 
