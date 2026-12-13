@@ -365,6 +365,19 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
 /* Menu button for the page tabs: phones only (see Small screens) */
 .menu-button { display: none; }
 
+/* Donate link: right end of the top bar. Phones: two short lines beside ☰;
+   while a game is on, just the heart. */
+.donate-link {
+  margin-left: auto; flex: none; white-space: nowrap; font-size: 0.875rem;
+  color: var(--color-subtle);
+}
+.donate-link { display: flex; align-items: center; gap: 0.35rem; }
+.donate-link:visited { color: var(--color-subtle); }
+.donate-link:hover { text-decoration: none; color: var(--color-base); }
+.donate-link:hover .donate-link__text span { text-decoration: underline; }
+.donate-link__heart { color: #d73333; font-size: 1.1em; line-height: 1; }
+.donate-link__text { display: flex; gap: 0.25em; }
+
 /* ---- Small screens ------------------------------------------------------ */
 @media (max-width: 720px) {
   .site-header__inner { flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem 1rem; }
@@ -398,6 +411,15 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
   }
   .menu-button[aria-expanded="true"] { background: var(--background-color-interactive); }
   .tabs { display: none; }
+  .donate-link { font-size: 0.75rem; line-height: 1.15; }
+  .donate-link__text { flex-direction: column; gap: 0; }
+  .donate-link + .menu-button { margin-left: 0; }
+  .site-header:has(.search:not([hidden])) .donate-link {
+    width: 2.5rem; height: 2.5rem; justify-content: center;
+    border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base);
+  }
+  .site-header:has(.search:not([hidden])) .donate-link__heart { font-size: 1.3rem; }
+  .site-header:has(.search:not([hidden])) .donate-link__text { display: none; }
   .tabs.is-open {
     display: flex; flex-direction: column; justify-content: flex-start;
     position: fixed; z-index: 30; top: var(--menu-top, 3.5rem); right: 0.5rem;
@@ -430,6 +452,20 @@ tr.is-new td:nth-child(8) { animation-delay: 0.3s; }
   /* Guesses as cards instead of the wide table */
   #play .table-wrap { display: none; }
   .guess-cards { display: flex; flex-direction: column; gap: 0.4rem; margin: 0.5rem 0 1rem; }
+}
+
+/* Small phones (iPhone SE): no room for the words beside the title, so the
+   donate link is just the heart button there too. */
+@media (max-width: 380px) {
+  .site-header__inner { flex-wrap: nowrap; }
+  .wordmark { min-width: 0; }
+  .wordmark__title { font-size: 1.05rem; }
+  .donate-link {
+    width: 2.5rem; height: 2.5rem; justify-content: center;
+    border: 1px solid var(--border-color-base); border-radius: var(--border-radius-base);
+  }
+  .donate-link__heart { font-size: 1.3rem; }
+  .donate-link__text { display: none; }
 }
 
 /* Leaderboard (placeholder data for now) */
