@@ -57,6 +57,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
+| `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
 During a game the live site only calls Wikipedia if the player reveals hint 1
@@ -215,6 +216,18 @@ median and mode of the time between guesses, time to first guess, guesses
 before quitting and guesses to win, for today, 7, 30, 90 or 365 days, plus
 won/lost/quit counts per mode (daily, extra, bonus, archive) and small
 histograms. Add `&format=json` for the raw numbers. Days are UTC.
+
+Each game also counts toward its puzzle (date and category, never the
+answer or the player), so the page has a **Puzzles** table with how many
+played each one, the share who won, quits and average guesses to win.
+Archive replays aren't counted there.
+
+**Weekly summary.** Every Sunday at 23:41 UTC, `.github/workflows/weekly-stats.yml`
+runs `scripts/weekly-stats.mjs` and opens an issue "Weekly stats: …" with the
+week's games, win rates, hardest and easiest puzzle, where players quit, and a
+spoiler-free line ready to post. It closes the previous week's issue. It uses
+the same `SITE_URL` and `REPORTS_KEY` repository secrets as the reports check,
+and never changes code or data.
 
 ## Trying it on your computer
 
