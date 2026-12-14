@@ -642,7 +642,8 @@ function renderResult(guesses) {
     challengeVerdict(),
     newBadgesBox(),
     el('pre', {}, grid),
-    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Three new categories at midnight.')),
+    key === TODAY ? nextPuzzleLine() : '',
     easyOffer(),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
@@ -653,6 +654,39 @@ function renderResult(guesses) {
       el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: () => openReport() }, 'Report a problem')),
     ),
   );
+}
+
+// ---- Streak and "next puzzle in" countdown -------------------------------------
+// Under a finished game of today: the daily streak (first pick only) and a
+// countdown to the next puzzle, which starts at local midnight.
+let countdownTimer = null;
+function untilMidnight() {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next - now;
+}
+function countdownText(ms) {
+  const mins = Math.ceil(ms / 60000);
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+function nextPuzzleLine() {
+  const { streak } = streaks();
+  const time = el('b', {}, countdownText(untilMidnight()));
+  const line = el('p', { class: 'result__next' },
+    streak ? `🔥 ${streak}-day streak · ` : '',
+    '⏰ Next puzzle in ', time);
+  clearInterval(countdownTimer);
+  countdownTimer = setInterval(() => {
+    if (!line.isConnected) { clearInterval(countdownTimer); return; }
+    if (todayKey() !== TODAY) {
+      clearInterval(countdownTimer);
+      line.replaceChildren('⏰ A new puzzle is ready. ', el('a', { href: './' }, 'Play it now'));
+      return;
+    }
+    time.textContent = countdownText(untilMidnight());
+  }, 20000);
+  return line;
 }
 
 // ---- Today's other categories -------------------------------------------------
