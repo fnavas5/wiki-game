@@ -20,5 +20,9 @@
     { "source": "/category/:id", "destination": "/api/pages?page=category&id=:id" },
     { "source": "/sitemap.xml", "destination": "/api/pages?page=sitemap" },
     { "source": "/robots.txt", "destination": "/api/pages?page=robots" }
+  ],
+  "headers": [
+    { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+    { "source": "/manifest.webmanifest", "headers": [{ "key": "Content-Type", "value": "application/manifest+json" }] }
   ]
 }
