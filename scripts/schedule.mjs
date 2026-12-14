@@ -7,19 +7,24 @@
 // build-people.mjs also calls addSchedule() every time it writes new data.
 //
 // Rules:
-//   - A date that is already scheduled is never changed.
+//   - A date that is already scheduled is never changed (except by a one-off
+//     REPICK_FROM run, see below, and never for today or earlier).
+//   - Each day has one Easy, one Medium and one Hard answer, in three
+//     categories; the tier is saved with each entry.
 //   - New dates are filled from today (UTC) minus 2 days to AHEAD days ahead,
 //     so every time zone is covered even if a weekly refresh is missed.
+//     Days from puzzle #1 that were never scheduled are filled in too.
+//   - Past dates are kept forever, so the past-puzzles archive and the answer
+//     pages (/puzzle/<date>) always show the person who was really the answer.
 //   - A person isn't an answer again in the same category within REPEAT_GAP days.
 //   - Every scheduled answer stays in the data and in its category's people,
 //     even if new pageviews would have pushed them out.
 
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { pickCategories, pickAnswer } from "../public/daily.js";
+import { pickCategories, pickAnswer, pickDay, EPOCH } from "../public/daily.js";
 
 const AHEAD = 28; // days scheduled ahead
-const KEEP_PAST = 90; // days of past schedule kept (for the repeat check)
 const REPEAT_GAP = 90; // days before someone can be an answer again
 
 const DAY = 86400000;
@@ -30,25 +35,41 @@ export function addSchedule(out, previous = null, now = Date.now()) {
   const today = Date.parse(dateKey(now)); // midnight UTC
   const schedule = {};
 
-  // Keep recent and future dates that are already scheduled, unchanged.
+  // Keep every date that is already scheduled, unchanged.
+  // REPICK_FROM=YYYY-MM-DD (one-off, set by hand) drops scheduled dates from
+  // that day on so they are picked again, e.g. after a rule change. It never
+  // touches today or earlier, which players may already have played.
+  const repickFrom = process.env.REPICK_FROM;
   for (const [key, entry] of Object.entries(old)) {
-    if (key >= dateKey(today - KEEP_PAST * DAY)) schedule[key] = entry;
+    if (repickFrom && key >= repickFrom && key > dateKey(today)) continue;
+    schedule[key] = entry;
   }
 
-  // Fill in new dates.
-  for (let t = today - 2 * DAY; t <= today + AHEAD * DAY; t += DAY) {
+  // Fill in new dates, from puzzle #1 on.
+  for (let t = EPOCH; t <= today + AHEAD * DAY; t += DAY) {
     const key = dateKey(t);
     if (schedule[key]) continue;
+    // Past days that were never scheduled keep the answer the game already
+    // showed for them (the formula with nothing skipped).
     const since = dateKey(t - REPEAT_GAP * DAY);
-    const recent = new Set(
+    const recent = t < today - 2 * DAY ? new Set() : new Set(
       Object.entries(schedule)
         .filter(([k]) => k >= since && k !== key)
         .flatMap(([, e]) => e.map((x) => x.answer)),
     );
-    schedule[key] = pickCategories(out.categories, key).map((c) => ({
-      category: c.id,
-      answer: pickAnswer(c, key, recent),
-    }));
+    // Each answer has its own tier: the day gets one Easy, one Medium and
+    // one Hard answer (see pickDay in daily.js). Data without tiers (an old
+    // file, or a build without pageviews) falls back to category tiers.
+    const tiers = new Map(out.people.map((p) => [p.id, p.tier]));
+    // Only future days: a past day keeps the answer the game already showed.
+    const picks = t > today && out.people.some((p) => p.tier)
+      ? pickDay(out.categories, (id) => tiers.get(id), key, recent) : [];
+    schedule[key] = picks.length === 3
+      ? picks.map((x) => ({ category: x.category.id, answer: x.answer, tier: x.tier }))
+      : pickCategories(out.categories, key).map((c) => ({
+          category: c.id,
+          answer: pickAnswer(c, key, recent),
+        }));
   }
 
   // Make sure every scheduled answer can still be guessed.
