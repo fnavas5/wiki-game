@@ -63,7 +63,11 @@
         <div class="tabs__left" role="tablist">
           <button class="tab is-selected" role="tab" aria-selected="true" data-tab="game">Game</button>
           <button class="tab" role="tab" aria-selected="false" data-tab="help">How to play</button>
+          <!-- Leaderboard tab hidden until there is a real one: its players and
+               numbers are made up, and there is no login yet. To bring it back,
+               restore this button:
           <button class="tab" role="tab" aria-selected="false" data-tab="leaderboard">Leaderboard</button>
+          -->
         </div>
         <div class="tabs__right" role="tablist">
           <button class="tab" role="tab" aria-selected="false" data-tab="archive">Past puzzles</button>
@@ -143,7 +147,7 @@
           <li>Arrows point the way to the answer. For years, ← means the answer was born (or died) earlier and → later. For languages and awards, ↑ means more and ↓ fewer; for height (sports only), ↑ taller and ↓ shorter.</li>
           <li>Need help? Clues are never shown unless you ask. After three guesses you can pick which clues to buy: the first line of the person's Wikipedia article with the name hidden, or facts about who they are that depend on the category, like a film for an actor, a team for an athlete or an album for a singer. After five guesses you can also buy a blurred photo. Each clue takes 1 point off your win (before the difficulty multiplier), but a win is always worth at least 1 × the multiplier.</li>
           <li>Facts that match are filled in on the mystery person's infobox as you go.</li>
-          <li><b>Bonus round:</b> every day there's an optional extra puzzle with 10 guesses. Weekdays have a theme (Musicians Monday, Sports Tuesday, Writers' Wednesday, Thinkers' Thursday, Film Friday). Weekends have the Weekend challenge: the least-known people from every category, worth ×4. Bonus points add to your total but don't change your daily streak.</li>
+          <li><b>Bonus round:</b> every day there's an optional extra puzzle with 10 guesses. Weekdays have a theme (Musicians Monday, Sports Tuesday, Writers' Wednesday, Thinkers' Thursday, Film Friday). Weekends have In the news: people whose Wikipedia pages got far more visits than usual last week, worth ×2. Bonus points add to your total but don't change your daily streak.</li>
           <li>After a game, press <b>Challenge a friend</b> to send them a link to the same puzzle. When they finish, they see who needed fewer guesses.</li>
           <li><b>Badges:</b> earn badges for things like a first-guess win, winning a Hard category or a 7-day streak. See them all under <b>Your stats</b>.</li>
           <li>Missed a day? Open <b>Past puzzles</b> to play earlier puzzles. They don't count toward points or streaks.</li>
@@ -180,6 +184,7 @@
       <section data-panel="archive" hidden>
         <p class="lead">Missed a day? Play any past puzzle. Archive games are just for fun: they don't count toward your points, streak or stats.</p>
         <ul class="archive" id="archive-list"></ul>
+        <p><a href="/puzzles">See past answers</a> (spoilers: each day's mystery people).</p>
       </section>
 
       <!-- STATS TAB -->
@@ -250,6 +255,8 @@
       <li><a href="https://en.wikipedia.org/wiki/Help:Introduction" target="_blank" rel="noopener">Learn to edit Wikipedia</a></li>
       <li><a href="https://www.wikidata.org/wiki/Wikidata:Introduction" target="_blank" rel="noopener">Improve Wikidata</a></li>
       <li><button class="linklike" type="button" id="report-open-footer">Report a problem</button></li>
+      <li><a href="puzzles">Past answers</a></li>
+      <li><a href="embed">Put the puzzle on your site</a></li>
       <li><a href="privacy">Privacy</a></li>
     </ul>
     <p>Built with data from <a href="https://www.wikidata.org/">Wikidata</a> (CC0) and <a href="https://www.wikipedia.org/">Wikipedia</a> page views. Photos from <a href="https://commons.wikimedia.org/">Wikimedia Commons</a>; see each file page for its license.</p>
