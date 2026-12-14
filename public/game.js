@@ -667,6 +667,7 @@ function renderResult(guesses) {
     easyOffer(),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
+    installOffer(),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -1677,6 +1678,69 @@ function sendPlayStats(outcome, via) {
       fetch('/api/stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), keepalive: true }).catch(() => {});
     }
   } catch { /* stats are optional; never break the game */ }
+}
+
+// ---- Install on the home screen -----------------------------------------------
+// The manifest (manifest.webmanifest) and service worker (sw.js) make the game
+// installable and let it open offline. After a finished daily game, offer to
+// add it to the home screen: a real install button where the browser supports
+// one (Chrome, Edge, Samsung Internet), or the two steps on iPhone and iPad,
+// where Safari has no button a page can use. Hidden once installed, when
+// already opened from the home screen, or after "Not now".
+const INSTALL_KEY = 'people-puzzle-install'; // 'dismissed' or 'installed'
+let installPrompt = null;
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); // show our own offer after a game instead of the browser's banner
+  installPrompt = e;
+  const box = $('#install-offer');
+  if (box) fillInstallOffer(box);
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  try { localStorage.setItem(INSTALL_KEY, 'installed'); } catch { /* ignore */ }
+  $('#install-offer')?.remove();
+});
+
+function isInstalled() {
+  return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+function isIOS() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function installOffer() {
+  if (bonus || extra || key !== TODAY || isInstalled()) return '';
+  try { if (localStorage.getItem(INSTALL_KEY)) return ''; } catch { return ''; }
+  const box = el('div', { class: 'install-offer', id: 'install-offer' });
+  fillInstallOffer(box);
+  return box;
+}
+function fillInstallOffer(box) {
+  const ios = isIOS();
+  if (!installPrompt && !ios) { box.hidden = true; return; }
+  box.hidden = false;
+  const notNow = el('button', { class: 'button button--quiet', type: 'button', onclick: () => {
+    try { localStorage.setItem(INSTALL_KEY, 'dismissed'); } catch { /* ignore */ }
+    box.remove();
+  } }, 'Not now');
+  const addBtn = installPrompt ? el('button', { class: 'button', type: 'button', onclick: async () => {
+    const p = installPrompt;
+    installPrompt = null;
+    p.prompt();
+    const { outcome } = await p.userChoice.catch(() => ({}));
+    if (outcome === 'accepted') box.remove(); else fillInstallOffer(box);
+  } }, '📲 Add to home screen') : '';
+  box.replaceChildren(
+    el('h3', { class: 'install-offer__title' }, 'Play tomorrow in one tap'),
+    el('p', { class: 'category-card__meta' }, 'Add the puzzle to your home screen. It opens like an app, with no app store and no account.'),
+    ios && !installPrompt ? el('ol', { class: 'install-offer__steps' },
+      el('li', {}, 'Tap the ', el('b', {}, 'Share'), ' button ', el('span', { class: 'install-offer__share', 'aria-hidden': 'true' }, '⎙'), ' in Safari\'s toolbar.'),
+      el('li', {}, 'Choose ', el('b', {}, 'Add to Home Screen'), '. You may need to scroll down to find it.')) : '',
+    el('p', { class: 'install-offer__actions' }, addBtn, ' ', notNow),
+  );
 }
 
 // ---- Helpers -----------------------------------------------------------------
