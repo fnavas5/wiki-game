@@ -362,7 +362,9 @@ function showChooser() {
       ),
     );
   }
-  $('#bonus-teaser').replaceChildren(bonusLink());
+  // The bonus round is only for today (its link always opens today's), so a
+  // past puzzle doesn't advertise it.
+  $('#bonus-teaser').replaceChildren(key === TODAY ? bonusLink() : '');
 }
 
 function startCategory(categoryId, isNew) {
