@@ -65,6 +65,13 @@ const NEWS_RATIO = 4;
 const NEWS_MIN_VIEWS = 3000;
 const NEWS_MAX = 40;
 const NEWS_MIN = 5; // fewer than this: no In the news round this week
+// Bot check: people with at least BOT_CHECK_MIN views on a typical day also
+// get their views from the Wikipedia app. Real readers use the app for a
+// steady share of views (about 2–4%); automated traffic hits the mobile
+// website, not the app. If someone's app share is under BOT_SHARE_FACTOR of
+// the usual share, their views are estimated from the app instead.
+const BOT_CHECK_MIN = 2000;
+const BOT_SHARE_FACTOR = 0.2;
 // ----------------------------------------------------------------------------
 
 const USER_AGENT =
@@ -222,6 +229,81 @@ export function viewStats(daily, days) {
     mean: Math.round(total / days),
     week: Math.round(lastWeek.reduce((a, b) => a + b, 0) / 7),
   };
+}
+
+// Year total of views from the Wikipedia apps, or null if it failed.
+async function appViews(title) {
+  const fmt = (d) => d.toISOString().slice(0, 10).replaceAll("-", "");
+  const article = encodeURIComponent(title.replaceAll(" ", "_"));
+  const url =
+    "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/mobile-app/user/" +
+    `${article}/daily/${fmt(viewsStart)}00/${fmt(viewsEnd)}00`;
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    let res;
+    try {
+      res = await fetch(url, { headers: { "User-Agent": USER_AGENT } });
+    } catch {
+      res = null;
+    }
+    if (res?.ok) return (await res.json()).items.reduce((sum, m) => sum + m.views, 0);
+    if (res?.status === 404) return 0;
+    if (res && res.status !== 429 && res.status < 500) return null;
+    if (attempt < 6) {
+      const retryAfter = Number(res?.headers.get("retry-after")) * 1000;
+      await sleep(retryAfter || 2000 * 2 ** (attempt - 1));
+    }
+  }
+  return null;
+}
+
+// Lowers the views of people whose traffic looks automated (see
+// BOT_CHECK_MIN). Saves app totals in the pageviews cache as it goes.
+async function checkBotTraffic(people, cache) {
+  cache.app ??= {};
+  const checked = [...people.values()].filter((p) => p.views >= BOT_CHECK_MIN);
+  const todo = checked.filter((p) => !(p.wiki in cache.app));
+  console.log(`Checking app views for ${checked.length} people (${todo.length} to fetch)…`);
+  let next = 0, n = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      const p = todo[next++];
+      const app = await appViews(p.wiki);
+      if (app !== null) cache.app[p.wiki] = app;
+      if (++n % 50 === 0) {
+        process.stdout.write(`  ${n}/${todo.length}\r`);
+        await writeFile(VIEWS_CACHE, JSON.stringify(cache));
+      }
+      await sleep(150);
+    }
+  };
+  await Promise.all(Array.from({ length: PAGEVIEW_WORKERS }, worker));
+  await writeFile(VIEWS_CACHE, JSON.stringify(cache));
+  // The usual app share: the median over everyone checked from the same
+  // main country (readers in India, for example, use the app far less), or
+  // over everyone if fewer than 15 people from that country were checked.
+  const share = (p) => cache.app[p.wiki] / (cache.views[p.wiki].mean * ((viewsEnd - viewsStart) / DAY + 1));
+  const withApp = checked.filter((p) => p.wiki in cache.app && cache.views[p.wiki].mean > 0);
+  const overall = median(withApp.map(share));
+  const byCountry = new Map();
+  for (const p of withApp) byCountry.set(p.country, [...(byCountry.get(p.country) ?? []), share(p)]);
+  const usualFor = (p) => {
+    const list = byCountry.get(p.country) ?? [];
+    return list.length >= 15 ? median(list) : overall;
+  };
+  let lowered = 0;
+  for (const p of withApp) {
+    const usual = usualFor(p);
+    if (!usual) continue;
+    if (share(p) >= usual * BOT_SHARE_FACTOR) continue;
+    const estimate = Math.round(cache.app[p.wiki] / usual / ((viewsEnd - viewsStart) / DAY + 1));
+    if (estimate < p.views) {
+      console.log(`  Likely automated traffic: ${p.name} (${p.views} a day → about ${estimate})`);
+      p.views = estimate;
+      p.botTraffic = true; // kept out of In the news; not saved
+      lowered++;
+    }
+  }
+  console.log(`  Usual app share ${(overall * 100).toFixed(1)}% (by country where possible); lowered ${lowered} people.`);
 }
 
 function median(nums) {
@@ -442,8 +524,8 @@ async function main() {
   // Popularity. Pageviews are saved to .cache/pageviews.json as they come
   // in, so if the run stops you can start it again and it carries on.
   let measure = PAGEVIEWS ? "pageviews" : "sitelinks";
+  let cache = {};
   if (measure === "pageviews") {
-    let cache = {};
     try {
       cache = JSON.parse(await readFile(VIEWS_CACHE, "utf8"));
       if (cache.window !== viewsWindowKey()) cache = {};
@@ -517,6 +599,7 @@ async function main() {
     );
     process.exit(1);
   }
+  if (measure === "pageviews") await checkBotTraffic(people, cache);
   if (measure === "sitelinks") for (const p of people.values()) delete p.views;
   const score = (p) => (measure === "pageviews" ? p.views : p.sitelinks);
 
@@ -534,10 +617,12 @@ async function main() {
     const members = assigned.get(cat.id)
       .filter((p) => measure !== "pageviews" || p.views >= MIN_VIEWS)
       .sort((a, b) => score(b) - score(a));
-    const keep = cat.includes
-      ? MAX_PER_CATEGORY
+    const max = cat.maxPeople ?? MAX_PER_CATEGORY;
+    // maxPeople also skips the top-fraction rule: keep that many if there are.
+    const keep = cat.includes || cat.maxPeople
+      ? max
       : Math.min(
-          MAX_PER_CATEGORY,
+          max,
           Math.max(
             MIN_PER_CATEGORY,
             Math.round(raw.candidateCount[cat.id] * KEEP_TOP_FRACTION),
@@ -592,12 +677,20 @@ async function main() {
   // all possible answers in the game: the day's puzzle labels and scores a
   // category by its answer, so a Hard category can still serve an Easy pick
   // (see daily.js). Easy is the top ANSWER_TIERS.easy, and so on.
+  // The cut-offs come from each category's first MAX_PER_CATEGORY people
+  // only, so a category that keeps more (Movie stars, maxPeople) gets more
+  // Medium and Hard answers without making everyone else's tiers harder.
   const answerIds = new Set(categories.flatMap((c) => c.people));
-  const byViews = [...answerIds].map((id) => people.get(id)).sort((a, b) => score(b) - score(a));
-  byViews.forEach((p, i) => {
-    const f = i / byViews.length;
-    p.tier = f < ANSWER_TIERS.easy ? "easy" : f < ANSWER_TIERS.easy + ANSWER_TIERS.medium ? "medium" : "hard";
-  });
+  const base = [...new Set(categories.flatMap((c) => c.people.slice(0, MAX_PER_CATEGORY)))]
+    .map((id) => score(people.get(id)))
+    .sort((a, b) => b - a);
+  const easyCut = base[Math.floor(base.length * ANSWER_TIERS.easy)];
+  const mediumCut = base[Math.floor(base.length * (ANSWER_TIERS.easy + ANSWER_TIERS.medium))];
+  for (const id of answerIds) {
+    const p = people.get(id);
+    p.tier = score(p) > easyCut ? "easy" : score(p) > mediumCut ? "medium" : "hard";
+  }
+  console.log(`  Answer tiers: Easy above ${easyCut}, Medium above ${mediumCut}, Hard below.`);
   for (const p of people.values()) if (!answerIds.has(p.id)) delete p.tier;
   for (const c of categories) {
     console.log(
@@ -614,6 +707,7 @@ async function main() {
   if (measure === "pageviews") {
     const recentDeathYear = new Date(viewsEnd - 60 * DAY).getUTCFullYear();
     news.push(...[...people.values()]
+      .filter((p) => !p.botTraffic)
       .filter((p) => p.weekViews >= NEWS_MIN_VIEWS && p.weekViews >= NEWS_RATIO * Math.max(1, p.views))
       .filter((p) => p.died == null || p.died < recentDeathYear)
       .sort((a, b) => b.weekViews - a.weekViews)
@@ -621,7 +715,10 @@ async function main() {
     news.forEach((p) => used.add(p.id));
     console.log(`  In the news: ${news.length} people (${news.slice(0, 5).map((p) => p.name).join(", ")}…)`);
   }
-  for (const p of people.values()) delete p.weekViews;
+  for (const p of people.values()) {
+    delete p.weekViews;
+    delete p.botTraffic;
+  }
 
   const out = {
     builtAt: new Date().toISOString(),

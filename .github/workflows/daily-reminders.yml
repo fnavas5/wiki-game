@@ -1,0 +1,36 @@
+# Sends the daily reminder notifications. Runs every hour; each player gets
+# theirs at the hour they picked, in their own time zone (see api/push.js).
+#
+# Uses the same two repository secrets as the reports storage check:
+#   SITE_URL     your live site, e.g. https://wiki-game-xxxx.vercel.app
+#   REPORTS_KEY  the same password you set in Vercel
+# Until both are set, it does nothing.
+#
+# This job only calls the site. It never changes code or data in the repo.
+# GitHub can start scheduled runs a few minutes late; reminders are sent on
+# the next run in that case.
+name: Daily reminders
+
+on:
+  schedule:
+    - cron: "2 * * * *" # every hour, 2 minutes past
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send reminders that are due
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REPORTS_KEY: ${{ secrets.REPORTS_KEY }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$REPORTS_KEY" ]; then
+            echo "::notice::SITE_URL or REPORTS_KEY secret not set; skipping."
+            exit 0
+          fi
+          curl -fsS -X POST -H "Authorization: Bearer $REPORTS_KEY" "${SITE_URL%/}/api/push?send=1"
+          echo
