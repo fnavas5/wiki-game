@@ -46,8 +46,26 @@ function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
 function mainOccupation(person, category) {
   return person.known?.[0] ?? category.mainOccupations.find((o) => person.occupations.includes(o)) ?? person.occupations[0];
 }
+// Shorter, everyday names for a few long Wikidata jobs, used only for what's
+// shown ("association football player" broke mid-word on small phones).
+// Matching still compares Wikidata's own names.
+const JOB_LABELS = {
+  'association football player': 'footballer',
+  'association football coach': 'football manager',
+  'athletics competitor': 'athlete',
+  'mixed martial arts fighter': 'MMA fighter',
+};
+function jobLabel(job) { return JOB_LABELS[job] ?? job; }
 // The jobs that count as someone's main work for a green occupation tile.
-function mainJobs(person) { return person.known ?? person.occupations; }
+// People without a known job (Michael Faraday, "British scientist") use the
+// category's jobs they have (physicist, chemist, inventor), so a guess who is
+// a writer isn't green just because Faraday once wrote a book. Only if none
+// of those fit does every listed job count.
+function mainJobs(person, category) {
+  if (person.known) return person.known;
+  const inCategory = category.mainOccupations.filter((o) => person.occupations.includes(o));
+  return inCategory.length ? inCategory : person.occupations;
+}
 function lifeStatus(p) { return p.died == null ? 'Living' : `Died ${formatYear(p.died)}`; }
 function formatYear(y) { return y < 0 ? `${-y} BC` : String(y); }
 // Phones and narrow windows (matches the 720px breakpoint in style.css)
@@ -145,14 +163,14 @@ function compare(guess, answer, category) {
   // Occupation
   const occ = mainOccupation(guess, category);
   cells.occupation = {
-    text: occ,
-    state: mainJobs(answer).includes(occ)
+    text: jobLabel(occ),
+    state: mainJobs(answer, category).includes(occ)
       ? 'match'
       : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
     wrap: true, // long job names wrap, so the wider board still fits
     why: answer.occupations.includes(occ)
-      ? `Related work: the mystery person has also worked as a ${occ}, but it isn't what they're best known for.`
-      : `Related work: the mystery person isn't a ${occ}, but shares another of ${guess.name}'s occupations.`,
+      ? `Related work: the mystery person has also worked as a ${jobLabel(occ)}, but it isn't what they're best known for.`
+      : `Related work: the mystery person isn't a ${jobLabel(occ)}, but shares another of ${guess.name}'s occupations.`,
   };
   // Living or dead
   const sameStatus = (guess.died == null) === (answer.died == null);
@@ -389,7 +407,9 @@ function showChooser() {
       ),
     );
   }
-  $('#bonus-teaser').replaceChildren(bonusLink());
+  // The bonus round is only for today (its link always opens today's), so a
+  // past puzzle doesn't advertise it.
+  $('#bonus-teaser').replaceChildren(key === TODAY ? bonusLink() : '');
 }
 
 function startCategory(categoryId, isNew) {
@@ -537,7 +557,7 @@ function renderInfobox(guesses) {
     born: formatYear(answer.born),
     gender: answer.gender,
     country: answer.country,
-    occupation: answer.occupations.slice(0, 3).join(', '),
+    occupation: mainJobs(answer, category).slice(0, 3).join(', '), // what they're known for, not Wikidata's first three
     status: lifeStatus(answer),
     height: answer.height ? `${answer.height} cm` : '',
     awards: answer.awards ? `${answer.awards} listed` : 'None listed',
@@ -691,6 +711,8 @@ function renderResult(guesses) {
     easyOffer(),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
+    installOffer(),
+    reminderBox(),
     el('ul', { class: 'result__links' },
       el('li', {}, el('a', { href: editUrl(answer), target: '_blank', rel: 'noopener' }, `Improve ${answer.name}'s Wikipedia article`)),
       el('li', {}, el('a', { href: `https://www.wikidata.org/wiki/${answer.id}`, target: '_blank', rel: 'noopener' }, 'Check or fix these facts on Wikidata')),
@@ -966,7 +988,15 @@ function wrongCount(guesses) { return guesses.filter((g) => g.id !== answer.id).
 // The clues on offer for today's answer.
 function clueOptions() {
   const options = [{ key: 'first', icon: '📖', label: 'First line', after: HINT_AFTER }];
-  (answer.clues ?? []).forEach(([label, value], i) => options.push({ key: `c${i}`, icon: '💡', label, value, after: HINT_AFTER }));
+  // A clue whose value repeats an earlier one is left out (Lenny Kravitz's
+  // album and song are both "Are You Gonna Go My Way"): it would cost points
+  // and tell nothing new. Keys keep their place, so saved games still match.
+  const seen = new Set();
+  (answer.clues ?? []).forEach(([label, value], i) => {
+    const v = normalize(value);
+    if (!seen.has(v)) options.push({ key: `c${i}`, icon: '💡', label, value, after: HINT_AFTER });
+    seen.add(v);
+  });
   if (answer.image) options.push({ key: 'photo', icon: '📷', label: 'Blurred photo', after: HINT2_AFTER });
   return options;
 }
@@ -1141,6 +1171,28 @@ const MAX_SUGGESTIONS = 3;
 function normalize(s) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
+// Edit distance between two short strings, counting a missing, extra or
+// wrong letter, or two swapped letters, as one typo ("wiliams", "hnaks").
+function editDistance(a, b) {
+  let before = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (before && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], before[j - 2] + 1);
+    }
+    before = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+// A typed word is "close" to a word of a name when it's one letter off (two
+// for long words), counting a half-typed word against the start of the name's.
+function nearWord(w, x) {
+  if (x.startsWith(w)) return true;
+  if (w.length < 4) return false;
+  const k = w.length >= 8 ? 2 : 1;
+  return [x, x.slice(0, w.length), x.slice(0, w.length + 1)].some((y) => editDistance(w, y) <= k);
+}
 function setupSearch() {
   const input = $('#guess-input');
   const menu = $('#suggestions');
@@ -1151,9 +1203,10 @@ function setupSearch() {
   const choose = (p) => { input.value = ''; close(); makeGuess(p); if (!isSmallScreen()) input.focus(); };
   const highlight = (i) => {
     active = i;
-    [...menu.children].forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
+    const options = [...menu.querySelectorAll('[role="option"]')]; // not the "Did you mean…" line
+    options.forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
     if (i >= 0) {
-      menu.children[i]?.scrollIntoView({ block: 'nearest' });
+      options[i]?.scrollIntoView({ block: 'nearest' });
       input.setAttribute('aria-activedescendant', `sugg-${i}`);
     }
   };
@@ -1162,20 +1215,33 @@ function setupSearch() {
     const q = normalize(input.value.trim());
     if (!q) return close();
     const words = q.split(/\s+/);
-    items = pool
-      .filter((p) => !day.guesses.includes(p.id))
-      .map((p) => ({ p, n: normalize(p.name), alt: normalize(p.label ?? '') }))
-      .filter(({ n, alt }) => words.every((w) => n.includes(w)) || (alt && words.every((w) => alt.includes(w))))
+    // The shown name or the Wikidata label (see init) may match.
+    const named = pool.map((p) => ({ p, n: normalize(p.name), alt: normalize(p.label ?? '') }));
+    const fresh = named.filter(({ p }) => !day.guesses.includes(p.id));
+    const rank = (list) => list
       .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.localeCompare(b.n))
       .slice(0, MAX_SUGGESTIONS)
       .map(({ p }) => p);
+    const exact = ({ n, alt }) => words.every((w) => n.includes(w)) || (alt && words.every((w) => alt.includes(w)));
+    items = rank(fresh.filter(exact));
+    // Nothing matches exactly: offer names one typo away ("robin wiliams").
+    let typo = false;
+    if (!items.length) {
+      items = rank(fresh.filter(({ n }) => { const parts = n.split(/[\s-]+/); return words.every((w) => parts.some((x) => nearWord(w, x))); }));
+      typo = items.length > 0;
+    }
+    // Still nothing: say so, and say when it's someone already guessed
+    // (before, "No one called that" made players think they had it wrong).
+    const already = items.length ? null
+      : named.find((x) => day.guesses.includes(x.p.id) && exact(x))?.p;
+    const row = (p, i) => el('li', { id: `sugg-${i}`, class: 'search__item', role: 'option', 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); choose(p); } },
+      el('span', { class: 'search__item-name' }, p.name),
+      el('span', { class: 'search__item-desc' }, hideDates(p.description)),
+    );
     menu.replaceChildren(
       ...(items.length
-        ? items.map((p, i) => el('li', { id: `sugg-${i}`, class: 'search__item', role: 'option', 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); choose(p); } },
-            el('span', { class: 'search__item-name' }, p.name),
-            el('span', { class: 'search__item-desc' }, hideDates(p.description)),
-          ))
-        : [el('li', { class: 'search__item search__item--empty' }, `No one called that in ${category.name.toLowerCase()}`)]),
+        ? [typo ? el('li', { class: 'search__item search__item--empty', role: 'presentation' }, 'Did you mean…') : null, ...items.map(row)].filter(Boolean)
+        : [el('li', { class: 'search__item search__item--empty' }, already ? `You already guessed ${already.name}` : `No one called that in ${category.name.toLowerCase()}`)]),
     );
     menu.hidden = false;
     input.setAttribute('aria-expanded', 'true');
@@ -1657,6 +1723,164 @@ function sendPlayStats(outcome, via) {
       fetch('/api/stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), keepalive: true }).catch(() => {});
     }
   } catch { /* stats are optional; never break the game */ }
+}
+
+// ---- Install on the home screen -----------------------------------------------
+// The manifest (manifest.webmanifest) and service worker (sw.js) make the game
+// installable and let it open offline. After a finished daily game, offer to
+// add it to the home screen: a real install button where the browser supports
+// one (Chrome, Edge, Samsung Internet), or the two steps on iPhone and iPad,
+// where Safari has no button a page can use. Hidden once installed, when
+// already opened from the home screen, or after "Not now".
+const INSTALL_KEY = 'people-puzzle-install'; // 'dismissed' or 'installed'
+let installPrompt = null;
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); // show our own offer after a game instead of the browser's banner
+  installPrompt = e;
+  const box = $('#install-offer');
+  if (box) fillInstallOffer(box);
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  try { localStorage.setItem(INSTALL_KEY, 'installed'); } catch { /* ignore */ }
+  $('#install-offer')?.remove();
+});
+
+function isInstalled() {
+  return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+function isIOS() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function installOffer() {
+  if (bonus || extra || key !== TODAY || isInstalled()) return '';
+  try { if (localStorage.getItem(INSTALL_KEY)) return ''; } catch { return ''; }
+  const box = el('div', { class: 'install-offer', id: 'install-offer' });
+  fillInstallOffer(box);
+  return box;
+}
+function fillInstallOffer(box) {
+  const ios = isIOS();
+  if (!installPrompt && !ios) { box.hidden = true; return; }
+  box.hidden = false;
+  const notNow = el('button', { class: 'button button--quiet', type: 'button', onclick: () => {
+    try { localStorage.setItem(INSTALL_KEY, 'dismissed'); } catch { /* ignore */ }
+    box.remove();
+  } }, 'Not now');
+  const addBtn = installPrompt ? el('button', { class: 'button', type: 'button', onclick: async () => {
+    const p = installPrompt;
+    installPrompt = null;
+    p.prompt();
+    const { outcome } = await p.userChoice.catch(() => ({}));
+    if (outcome === 'accepted') box.remove(); else fillInstallOffer(box);
+  } }, '📲 Add to home screen') : '';
+  box.replaceChildren(
+    el('h3', { class: 'install-offer__title' }, 'Play tomorrow in one tap'),
+    el('p', { class: 'category-card__meta' }, 'Add the puzzle to your home screen. It opens like an app, with no app store and no account.'),
+    ios && !installPrompt ? el('ol', { class: 'install-offer__steps' },
+      el('li', {}, 'Tap the ', el('b', {}, 'Share'), ' button ', el('span', { class: 'install-offer__share', 'aria-hidden': 'true' }, '⎙'), ' in Safari\'s toolbar.'),
+      el('li', {}, 'Choose ', el('b', {}, 'Add to Home Screen'), '. You may need to scroll down to find it.')) : '',
+    el('p', { class: 'install-offer__actions' }, addBtn, ' ', notNow),
+  );
+}
+
+// ---- Daily reminders ------------------------------------------------------------
+// Opt-in push notification at an hour the player picks (api/push.js, sw.js).
+// iPhones and iPads only allow it once the game is on the home screen, so
+// there the install offer above comes first. The choice is remembered here:
+// { hour } when on, 'dismissed' after "Not now".
+const REMINDER_KEY = 'people-puzzle-reminder';
+const REMINDER_HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
+
+function reminderState() {
+  try { const v = localStorage.getItem(REMINDER_KEY); return v === 'dismissed' ? v : JSON.parse(v); } catch { return null; }
+}
+function setReminderState(v) {
+  try { v == null ? localStorage.removeItem(REMINDER_KEY) : localStorage.setItem(REMINDER_KEY, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* ignore */ }
+}
+function remindersSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && (!isIOS() || isInstalled());
+}
+function hourText(h) {
+  return new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+function reminderBox() {
+  if (bonus || extra || key !== TODAY || !remindersSupported()) return '';
+  const state = reminderState();
+  if (state === 'dismissed') return '';
+  const box = el('div', { class: 'install-offer reminder', id: 'reminder' });
+  fillReminderBox(box, state);
+  return box;
+}
+
+async function pushCall(body) {
+  const res = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
+}
+function urlKey(b64) {
+  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+}
+async function turnOnReminder(hour) {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('blocked');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const res = await fetch('/api/push');
+    if (!res.ok) throw new Error('Reminders are not set up yet');
+    const { publicKey } = await res.json();
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlKey(publicKey) });
+  }
+  await pushCall({ action: 'subscribe', endpoint: sub.endpoint, tz: Intl.DateTimeFormat().resolvedOptions().timeZone, hour });
+  setReminderState({ hour });
+}
+async function turnOffReminder() {
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub) {
+    await pushCall({ action: 'unsubscribe', endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  }
+  setReminderState(null);
+}
+
+function fillReminderBox(box, state, message = '') {
+  const on = state && typeof state === 'object';
+  const picker = el('select', { class: 'reminder__hour', 'aria-label': 'Reminder time' },
+    ...REMINDER_HOURS.map((h) => el('option', { value: h, selected: h === (on ? state.hour : 9) ? 'selected' : false }, hourText(h))));
+  const busy = (fn) => async (e) => {
+    e.target.disabled = true;
+    try { await fn(); }
+    catch (err) {
+      const blocked = err.message === 'blocked' || Notification.permission === 'denied';
+      fillReminderBox(box, reminderState(), blocked
+        ? 'Notifications are blocked for this site. You can allow them in your browser or phone settings, then try again.'
+        : `Sorry, that didn't work (${err.message}). Please try again later.`);
+    }
+  };
+  const save = el('button', { class: 'button', type: 'button', onclick: busy(async () => {
+    const hour = Number(picker.value);
+    await turnOnReminder(hour);
+    fillReminderBox(box, { hour }, `Done. You'll get a reminder each day at ${hourText(hour)}.`);
+  }) }, on ? 'Change time' : '🔔 Remind me');
+  const off = el('button', { class: 'button button--quiet', type: 'button', onclick: busy(async () => {
+    await turnOffReminder();
+    fillReminderBox(box, null, 'Reminders are off.');
+  }) }, 'Turn off');
+  const notNow = el('button', { class: 'button button--quiet', type: 'button', onclick: () => { setReminderState('dismissed'); box.remove(); } }, 'Not now');
+
+  box.replaceChildren(
+    el('h3', { class: 'install-offer__title' }, on ? '🔔 Daily reminder is on' : 'Get a daily reminder?'),
+    el('p', { class: 'category-card__meta' }, on
+      ? `You'll get a notification each day at ${hourText(state.hour)}. You can change the time or turn it off here.`
+      : 'A notification when the new puzzle is ready, once a day at the time you pick. No account needed, and you can turn it off any time.'),
+    el('p', { class: 'install-offer__actions' }, el('label', { class: 'reminder__label' }, 'At ', picker), ' ', save, ' ', on ? off : notNow),
+    message ? el('p', { class: 'reminder__message', role: 'status' }, message) : '',
+  );
 }
 
 // ---- Helpers -----------------------------------------------------------------
