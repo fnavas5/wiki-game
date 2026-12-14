@@ -29,6 +29,7 @@ import { addSchedule } from "./schedule.mjs";
 import { addKnownFor } from "./known-for.mjs";
 import { addClues } from "./clues.mjs";
 import { addBirthdays } from "./birthdays.mjs";
+import { addAttributes } from "./attributes.mjs";
 import { mainCategory, categoriesOf } from "./assign.mjs";
 import {
   keepGender,
@@ -756,6 +757,19 @@ async function main() {
   }
   // Birthdays, for "Born on this day" and holiday bonus rounds.
   await addBirthdays(out, previous);
+  // Height and award counts to compare guesses with (issue #26). Same
+  // fallback: keep last week's values if Wikidata fails.
+  try {
+    await addAttributes(out, sparql);
+  } catch (err) {
+    console.warn(`  Couldn't fetch height/awards (${err.message}); keeping the previous ones.`);
+    const old = new Map((previous?.people ?? []).map((p) => [p.id, p]));
+    for (const p of out.people) {
+      const o = old.get(p.id);
+      if (o?.height) p.height = o.height;
+      if (o?.awards) p.awards = o.awards;
+    }
+  }
   // Keep the day-by-day answer schedule from the previous data, so this
   // refresh can't change any day that is already scheduled.
   addSchedule(out, previous);
