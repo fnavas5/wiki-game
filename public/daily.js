@@ -67,13 +67,49 @@ export function pickAnswer(category, key, skip = new Set()) {
   return order[0];
 }
 
+// ---- Difficulty follows the answer ---------------------------------------------
+// Each possible answer has its own tier (people.json: person.tier, from how
+// many people look them up on a typical day). A day still offers one Easy,
+// one Medium and one Hard pick, but which category gets which changes: on
+// some days Scientists is the Easy pick (Einstein), on others the Hard one.
+export const MULTIPLIER = { easy: 1, medium: 2, hard: 3 };
+const MIN_IN_TIER = 5; // a category needs this many people in a tier to serve it
+
+// The day's three picks: [{ category, answer, tier }], easiest first.
+// `tierOf(id)` gives a person's tier; `skip` lists recent answers.
+export function pickDay(categories, tierOf, key, skip = new Set()) {
+  const rand = rng(`day:${key}`);
+  const mixed = shuffle(categories.filter((c) => !c.retired), rand);
+  const inTier = (c, tier) => c.people.filter((id) => tierOf(id) === tier && !skip.has(id));
+  const picks = [];
+  const taken = (c) => picks.some((p) => p.category === c);
+  const sameFamily = (c) => picks.some((p) => p.category.family && p.category.family === c.family);
+  // Hard and Easy first: fewer categories can serve them.
+  for (const tier of ['hard', 'easy', 'medium']) {
+    const fits = (c) => !taken(c) && inTier(c, tier).length >= MIN_IN_TIER;
+    const c = mixed.find((x) => fits(x) && !sameFamily(x)) ?? mixed.find(fits);
+    if (!c) continue;
+    const answer = pickAnswer({ ...c, people: inTier(c, tier) }, key);
+    picks.push({ category: c, answer, tier });
+  }
+  const order = { easy: 0, medium: 1, hard: 2 };
+  return picks.sort((a, b) => order[a.tier] - order[b.tier]);
+}
+
+// A category as played on one day: labelled and scored by that day's answer.
+export function asPlayed(category, tier) {
+  return tier ? { ...category, tier, multiplier: MULTIPLIER[tier] } : category;
+}
+
 // Today's puzzle: [{ category, answer }] from the schedule, or the formula.
+// Days scheduled before answers had tiers keep their category's tier.
 export function dailyPuzzle(data, key) {
   const fixed = data.schedule?.[key];
   if (fixed) {
     const out = fixed
-      .map(({ category, answer }) => ({ category: data.categories.find((c) => c.id === category), answer }))
-      .filter((x) => x.category);
+      .map(({ category, answer, tier }) => ({ category: data.categories.find((c) => c.id === category), answer, tier }))
+      .filter((x) => x.category)
+      .map((x) => ({ ...x, category: asPlayed(x.category, x.tier) }));
     if (out.length) return out;
   }
   return pickCategories(data.categories, key).map((c) => ({ category: c, answer: pickAnswer(c, key) }));

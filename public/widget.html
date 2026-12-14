@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daily people puzzle · today's categories</title>
+  <!-- The small card other sites paste in with an <iframe> (see embed.html).
+       It shows today's three categories, never the answers, and every link
+       opens the full game in a new tab. Options in the address:
+         ?theme=dark   dark colours, for dark blogs
+       Keep this page light: no game.js, no people.json (3.5 MB). -->
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <style>
+    :root {
+      --fg: #202122; --muted: #54595d; --bg: #fff; --card: #f8f9fa; --border: #c8ccd1;
+      --link: #36c; --link-hover: #3056a9; --easy: #177860; --medium: #886425; --hard: #bf3c2c;
+      --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Lato, Helvetica, Arial, sans-serif;
+      --serif: 'Linux Libertine', Georgia, Times, 'Source Serif Pro', serif;
+    }
+    :root.dark {
+      --fg: #eaecf0; --muted: #a2a9b1; --bg: #101418; --card: #202122; --border: #54595d;
+      --link: #88a3e8; --link-hover: #a6bbf5; --easy: #4cc9a6; --medium: #e0b45c; --hard: #f28b7d;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.4 var(--font); }
+    .w { border: 1px solid var(--border); padding: 14px 16px 12px; max-width: 520px; min-height: 100vh; }
+    a { color: var(--link); }
+    .head { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
+    .mark { width: 32px; height: 32px; flex: none; border: 1px solid var(--border); background: var(--card);
+      display: grid; place-items: center; font: 700 20px/1 var(--serif); }
+    .title { font: 20px/1.2 var(--serif); }
+    .sub { color: var(--muted); font-size: 12px; }
+    .lead { margin: 10px 0 8px; }
+    .cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; }
+    .cat { display: block; text-decoration: none; color: inherit; background: var(--card); border: 1px solid var(--border);
+      padding: 7px 9px; }
+    .cat:hover, .cat:focus-visible { border-color: var(--link); }
+    .cat b { display: block; font-weight: 600; }
+    .tier { font-size: 12px; }
+    .tier--easy { color: var(--easy); } .tier--medium { color: var(--medium); } .tier--hard { color: var(--hard); }
+    .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .play { display: inline-block; background: var(--link); color: #fff; text-decoration: none; font-weight: 600;
+      padding: 6px 14px; border-radius: 2px; }
+    :root.dark .play { color: #101418; }
+    .play:hover { background: var(--link-hover); }
+    @media (max-width: 440px) {
+      .cats { grid-template-columns: 1fr; gap: 4px; }
+      .cat { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 5px 9px; }
+      .lead { margin: 8px 0 6px; }
+    }
+    .credit { color: var(--muted); font-size: 11px; }
+    .credit a { color: inherit; }
+  </style>
+</head>
+<body>
+  <div class="w">
+    <a class="head" href="./?ref=embed" target="_blank" rel="noopener">
+      <span class="mark" aria-hidden="true">?</span>
+      <span><span class="title">Daily people puzzle</span><br><span class="sub" id="sub">A new mystery person every day</span></span>
+    </a>
+    <p class="lead" id="lead">Guess today's mystery person in seven tries.</p>
+    <div class="cats" id="cats"></div>
+    <div class="foot">
+      <a class="play" href="./?ref=embed" target="_blank" rel="noopener">Play today's puzzle</a>
+      <span class="credit">Free · data from <a href="https://www.wikidata.org/" target="_blank" rel="noopener">Wikidata</a></span>
+    </div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    if (params.get('theme') === 'dark') document.documentElement.classList.add('dark');
+    const pad = (n) => String(n).padStart(2, '0');
+    const now = new Date();
+    // The reader's own date, the same way the game picks "today".
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    fetch('/api/today')
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then(({ days }) => {
+        const day = days[today];
+        if (!day) return;
+        document.getElementById('sub').textContent =
+          `Puzzle #${day.number} · ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`;
+        document.getElementById('lead').textContent += ' Pick one of today\'s categories:';
+        const box = document.getElementById('cats');
+        for (const c of day.categories) {
+          const a = document.createElement('a');
+          a.className = 'cat';
+          a.href = './?ref=embed';
+          a.target = '_blank';
+          a.rel = 'noopener';
+          const name = document.createElement('b');
+          name.textContent = c.name;
+          const tier = document.createElement('span');
+          tier.className = `tier tier--${c.tier}`;
+          tier.textContent = `${cap(c.tier)} · ×${c.multiplier}`;
+          a.append(name, tier);
+          box.append(a);
+        }
+      })
+      .catch(() => { /* the card still works as a plain link to the game */ });
+  </script>
+</body>
+</html>
