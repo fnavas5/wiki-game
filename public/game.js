@@ -236,8 +236,9 @@ let data, peopleById, store, key, day, category, answer, pool;
 // stats or the leaderboard.
 const TODAY = todayKey();
 let archive = false;
-// Challenge links (?day=…&cat=…&friend=4): a friend's result on the same
-// puzzle, to compare guess counts. No server: it's all in the link.
+// Challenge links (?day=…&cat=…&friend=4&clues=1): a friend's result on the
+// same puzzle, to compare guess counts (and clues used, as a tie-break).
+// No server: it's all in the link.
 let challenge = null;
 // Extra categories (?extra=<category id>): once today's first pick is
 // finished, the other two categories can be played too. They're saved
@@ -347,8 +348,10 @@ async function init() {
   const friend = params.get('friend');
   const friendCat = dailyPuzzle(data, key).find((x) => x.category.id === params.get('cat'))?.category;
   if (friendCat && /^([1-7]|X)$/.test(friend ?? '')) {
-    challenge = { cat: friendCat.id, friend };
-    if (day?.category === challenge.cat && !day.challenge) { day.challenge = friend; save(); }
+    // Older links have no clue count: treat that as unknown, not as zero.
+    const clues = /^[0-9]$/.test(params.get('clues') ?? '') ? params.get('clues') : null;
+    challenge = { cat: friendCat.id, friend, clues };
+    if (day?.category === challenge.cat && !day.challenge) { setChallenge(day); save(); }
   }
 
   $('#built-at').textContent = new Date(data.builtAt).toLocaleDateString(undefined, { dateStyle: 'long' });
@@ -427,7 +430,7 @@ function startCategory(categoryId, isNew) {
   if (isNew) {
     day = book()[key] = { category: category.id, tier: category.tier, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
     day.startedAt = Date.now(); // for the anonymous play stats (see sendPlayStats)
-    if (challenge?.cat === categoryId) day.challenge = challenge.friend;
+    if (challenge?.cat === categoryId) setChallenge(day);
     save();
   }
   showChallengeNote();
@@ -767,7 +770,10 @@ function extraGame(catId) { return store.extra?.[catId]?.[TODAY]; }
 function extraLink(c) {
   const u = new URLSearchParams({ extra: c.id });
   // Keep a friend's challenge for that category, so the games can be compared.
-  if (challenge?.cat === c.id) { u.set('cat', c.id); u.set('friend', challenge.friend); }
+  if (challenge?.cat === c.id) {
+    u.set('cat', c.id); u.set('friend', challenge.friend);
+    if (challenge.clues != null) u.set('clues', challenge.clues);
+  }
   return `./?${u}`;
 }
 function otherCategoriesBox() {
@@ -815,7 +821,16 @@ function easyOffer() {
 }
 
 // ---- Challenge a friend -----------------------------------------------------------
-function friendText(f) { return f === 'X' ? 'didn\'t get it' : `got it in ${f} ${f === '1' ? 'guess' : 'guesses'}`; }
+function cluesText(n) { return `${n} ${n === 1 ? 'clue' : 'clues'}`; }
+function friendText(f, clues = null) {
+  if (f === 'X') return 'didn\'t get it';
+  const used = clues == null ? '' : Number(clues) ? ` with ${cluesText(Number(clues))}` : ' with no clues';
+  return `got it in ${f} ${f === '1' ? 'guess' : 'guesses'}${used}`;
+}
+function setChallenge(d) {
+  d.challenge = challenge.friend;
+  if (challenge.clues != null) d.challengeClues = challenge.clues;
+}
 
 function showChallengeNote() {
   const note = $('#challenge-note');
@@ -824,35 +839,42 @@ function showChallengeNote() {
   const cat = data.categories.find((c) => c.id === challenge.cat);
   if (!day?.category) {
     note.replaceChildren(el('b', {}, '⚔️ You\'ve been challenged! '),
-      `A friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend)}. Pick ${cat.name} below to play the same puzzle and see who does better.`);
+      `A friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend, challenge.clues)}. Pick ${cat.name} below to play the same puzzle and see who does better.`);
   } else if (day.category !== challenge.cat) {
     note.replaceChildren(el('b', {}, '⚔️ Challenge: '),
-      `your friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend)}, but you picked a different category. `,
+      `your friend played ${cat.name.toLowerCase()} and ${friendText(challenge.friend, challenge.clues)}, but you picked a different category. `,
       key !== TODAY ? 'Your games can\'t be compared.'
         : otherCategories().some((c) => c.id === cat.id) ? el('a', { href: extraLink(cat) }, `Play ${cat.name} too to compare`)
         : 'Finish yours, then you can play theirs too to compare.');
   } else if (!day.done) {
-    note.replaceChildren(el('b', {}, '⚔️ Challenge: '), `your friend ${friendText(challenge.friend)}. Can you beat them?`);
+    note.replaceChildren(el('b', {}, '⚔️ Challenge: '), `your friend ${friendText(challenge.friend, challenge.clues)}. Can you beat them?`);
   } else note.hidden = true; // the result box shows the comparison
 }
 
-// Who did better: fewer guesses wins; a loss or quit is worst.
+// Who did better: fewer guesses wins; a loss or quit is worst. When both got
+// it in the same number of guesses, fewer clues wins (if the link says how
+// many the friend used; older links don't).
 function challengeVerdict() {
   const f = day.challenge;
   if (!f) return '';
+  const theirClues = day.challengeClues ?? null;
   const mine = day.won ? day.guesses.length : 99;
   const theirs = f === 'X' ? 99 : Number(f);
-  const you = day.won ? `you got it in ${day.guesses.length}` : 'you didn\'t get it';
-  const verdict = mine < theirs ? 'You win! 🏆' : mine > theirs ? 'Your friend wins this one.' : 'It\'s a tie!';
-  return el('p', { class: 'challenge-result' }, el('b', {}, '⚔️ Challenge: '), `Your friend ${friendText(f)}, ${you}. ${verdict}`);
+  let diff = mine - theirs;
+  if (!diff && day.won && theirClues != null) diff = hintLevel() - Number(theirClues);
+  const myClues = theirClues != null ? (hintLevel() ? ` with ${cluesText(hintLevel())}` : ' with no clues') : '';
+  const you = day.won ? `you got it in ${day.guesses.length}${myClues}` : 'you didn\'t get it';
+  const verdict = diff < 0 ? 'You win! 🏆' : diff > 0 ? 'Your friend wins this one.' : 'It\'s a tie!';
+  return el('p', { class: 'challenge-result' }, el('b', {}, '⚔️ Challenge: '), `Your friend ${friendText(f, theirClues)}, ${you}. ${verdict}`);
 }
 
 // A link to this exact puzzle (day and category) with your result in it.
 // It never contains the answer.
 function challengeButton() {
   const u = new URL('./', location.href);
-  u.search = new URLSearchParams({ day: key, cat: category.id, friend: day.won ? String(day.guesses.length) : 'X' });
-  const text = `Daily people puzzle #${puzzleNumber(key)} · ${category.name}: I ${day.won ? `got it in ${day.guesses.length}` : 'didn\'t get it'}. Can you beat me?`;
+  u.search = new URLSearchParams({ day: key, cat: category.id, friend: day.won ? String(day.guesses.length) : 'X', clues: String(hintLevel()) });
+  const clueNote = day.won && hintLevel() ? ` (with ${cluesText(hintLevel())})` : '';
+  const text = `Daily people puzzle #${puzzleNumber(key)} · ${category.name}: I ${day.won ? `got it in ${day.guesses.length}${clueNote}` : 'didn\'t get it'}. Can you beat me?`;
   const btn = el('button', { class: 'button button--quiet', type: 'button', onclick: async () => {
     if (navigator.share) {
       try { await navigator.share({ text, url: u.href }); return; }
@@ -946,7 +968,7 @@ function resultShareText(grid) {
 function shareLink() {
   if (bonus) return `${location.origin}/`;
   const u = new URL('/', location.origin);
-  u.search = new URLSearchParams({ day: key, cat: category.id, friend: day.won ? String(day.guesses.length) : 'X' });
+  u.search = new URLSearchParams({ day: key, cat: category.id, friend: day.won ? String(day.guesses.length) : 'X', clues: String(hintLevel()) });
   return u.href;
 }
 
