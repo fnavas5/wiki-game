@@ -4,9 +4,16 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "functions": {
+    "api/preview.js": { "includeFiles": "public/{index.html,daily.js,data/people.json}" },
+    "api/og.js": { "includeFiles": "public/{daily.js,data/people.json}" },
     "api/pages.js": { "includeFiles": "public/data/people.json" }
   },
   "rewrites": [
+    {
+      "source": "/",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*(facebookexternalhit|Facebot|Twitterbot|WhatsApp|Slackbot|Discordbot|TelegramBot|LinkedInBot|Pinterest|redditbot|SkypeUriPreview|Iframely|Embedly|Bluesky|Mastodon|vkShare).*" }],
+      "destination": "/api/preview"
+    },
     { "source": "/puzzles", "destination": "/api/pages?page=puzzles" },
     { "source": "/puzzle/:date", "destination": "/api/pages?page=puzzle&date=:date" },
     { "source": "/category/:id", "destination": "/api/pages?page=category&id=:id" },
