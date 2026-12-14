@@ -58,6 +58,13 @@ const TIER_NAMES = ["easy", "medium", "hard"];
 const MULTIPLIER = { easy: 1, medium: 2, hard: 3 };
 // Share of all possible answers in each answer tier, most viewed first.
 const ANSWER_TIERS = { easy: 0.2, medium: 0.4, hard: 0.4 };
+// "In the news" (the weekend bonus round): people whose views last week were
+// at least NEWS_RATIO times their typical day and at least NEWS_MIN_VIEWS a
+// day. Up to NEWS_MAX people, most viewed last week first.
+const NEWS_RATIO = 4;
+const NEWS_MIN_VIEWS = 3000;
+const NEWS_MAX = 40;
+const NEWS_MIN = 5; // fewer than this: no In the news round this week
 // ----------------------------------------------------------------------------
 
 const USER_AGENT =
@@ -483,7 +490,10 @@ async function main() {
     // A person's popularity is views on a typical day (see pageviews()).
     for (const p of people.values()) {
       const v = cache.views[p.wiki];
-      if (typeof v === "object") p.views = v.median;
+      if (typeof v === "object") {
+        p.views = v.median;
+        p.weekViews = v.week; // only used for "In the news" below, not saved
+      }
       else missing++;
     }
     if (missing > people.size * 0.02) {
@@ -596,11 +606,36 @@ async function main() {
     );
   }
 
+  // In the news: who spiked over the last 7 days. People who died in the
+  // last two months are left out (a death is a spike nobody wants to guess).
+  // The weekly refresh runs on Sunday, so the weekend round uses the week
+  // before: a week behind, but needing no extra job.
+  const news = [];
+  if (measure === "pageviews") {
+    const recentDeathYear = new Date(viewsEnd - 60 * DAY).getUTCFullYear();
+    news.push(...[...people.values()]
+      .filter((p) => p.weekViews >= NEWS_MIN_VIEWS && p.weekViews >= NEWS_RATIO * Math.max(1, p.views))
+      .filter((p) => p.died == null || p.died < recentDeathYear)
+      .sort((a, b) => b.weekViews - a.weekViews)
+      .slice(0, NEWS_MAX));
+    news.forEach((p) => used.add(p.id));
+    console.log(`  In the news: ${news.length} people (${news.slice(0, 5).map((p) => p.name).join(", ")}…)`);
+  }
+  for (const p of people.values()) delete p.weekViews;
+
   const out = {
     builtAt: new Date().toISOString(),
     popularityMeasure: measure,
     source: "Wikidata (CC0) and Wikimedia Pageviews",
     categories,
+    // The weekend bonus round's people, from the 7 days up to `to`.
+    news: news.length >= NEWS_MIN
+      ? {
+          from: new Date(viewsEnd - 6 * DAY).toISOString().slice(0, 10),
+          to: viewsEnd.toISOString().slice(0, 10),
+          people: news.map((p) => p.id),
+        }
+      : null,
     people: [...people.values()].filter((p) => used.has(p.id)),
   };
   const usedCountries = new Set(out.people.flatMap((p) => p.countries));

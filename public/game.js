@@ -202,8 +202,10 @@ function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date
 
 // ---- Bonus round (?bonus=1) ------------------------------------------------------
 // An optional extra puzzle every day, on top of the daily category pick:
-// weekdays have a theme ("Musicians Monday"), weekends a "Weekend challenge"
-// with the least-looked-up people from every category, worth ×4.
+// weekdays have a theme ("Musicians Monday"), weekends "In the news": people
+// whose Wikipedia views spiked last week (people.json "news", from the weekly
+// refresh, so a week behind), worth ×2. If a week has no news list, the
+// weekend falls back to the "Weekend challenge" (least-looked-up people, ×4).
 // 10 guesses, so a win is worth up to 10 × the multiplier. Bonus points add to
 // your total, but bonus games don't count as daily wins or toward streaks.
 // Saved separately in store.bonus.
@@ -220,6 +222,15 @@ function bonusCategory(k) {
   const theme = THEMES[dateOf(k).getDay()];
   const base = theme && data.categories.find((c) => c.id === theme.cat);
   if (base) return { ...base, id: `bonus-${base.id}`, name: theme.name, themeOf: base.name, bonus: true };
+  const allJobs = [...new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.mainOccupations))];
+  if (data.news?.people?.length) {
+    return {
+      id: 'bonus-news', name: 'In the news', themeOf: 'people in the news last week',
+      tier: 'medium', multiplier: 2, bonus: true, weekend: true,
+      people: data.news.people.filter((id) => peopleById.has(id)),
+      mainOccupations: allJobs,
+    };
+  }
   // Weekend challenge: the least-viewed quarter of everyone in the game.
   const ids = new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.people));
   const people = data.people.filter((p) => ids.has(p.id)).sort((a, b) => (a.views ?? 0) - (b.views ?? 0));
@@ -227,7 +238,7 @@ function bonusCategory(k) {
     id: 'bonus-weekend', name: 'Weekend challenge', themeOf: 'least-known people in the game',
     tier: 'hard', multiplier: 4, bonus: true, weekend: true,
     people: people.slice(0, Math.max(50, Math.floor(people.length / 4))).map((p) => p.id),
-    mainOccupations: [...new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.mainOccupations))],
+    mainOccupations: allJobs,
   };
 }
 function bonusAnswer(cat, k) {
@@ -1288,7 +1299,7 @@ const BADGES = [
   { id: 'hard', icon: '⛰️', name: 'Deep cut', desc: 'Win a Hard category.' },
   { id: 'full-set', icon: '🗂️', name: 'Full set', desc: 'Finish all three of a day\'s categories.' },
   { id: 'bonus', icon: '🎁', name: 'Bonus hunter', desc: 'Win a bonus round.' },
-  { id: 'weekend', icon: '🌙', name: 'Weekend warrior', desc: 'Win a Weekend challenge.' },
+  { id: 'weekend', icon: '🌙', name: 'Weekend warrior', desc: 'Win a weekend bonus round.' },
   { id: 'streak-3', icon: '🔥', name: 'On a roll', desc: 'Win 3 days in a row.' },
   { id: 'streak-7', icon: '📅', name: 'Full week', desc: 'Win 7 days in a row.' },
   { id: 'streak-30', icon: '🏆', name: 'Regular', desc: 'Win 30 days in a row.' },
@@ -1299,6 +1310,7 @@ const BADGES = [
 // Thursday bonus round, so it takes the Scientists category's tier).
 function tierOf(categoryId) {
   if (categoryId === 'bonus-weekend') return 'hard';
+  if (categoryId === 'bonus-news') return 'medium';
   const id = String(categoryId ?? '').replace(/^bonus-/, '');
   return data.categories.find((c) => c.id === id)?.tier;
 }
@@ -1322,7 +1334,7 @@ function badgesMet() {
   if (wins.some(({ d }) => !(d.hints ?? (d.hint ? 2 : 0)))) met.add('no-hints');
   if (wins.some(({ d }) => (d.tier ?? tierOf(d.category)) === 'hard')) met.add('hard');
   if (wins.some(({ kind }) => kind === 'bonus')) met.add('bonus');
-  if (wins.some(({ kind, d }) => kind === 'bonus' && d.category === 'bonus-weekend')) met.add('weekend');
+  if (wins.some(({ kind, d }) => kind === 'bonus' && ['bonus-weekend', 'bonus-news'].includes(d.category))) met.add('weekend');
   // Full set: the day's first pick plus both other categories, all finished.
   for (const [k, d] of Object.entries(store.days)) {
     if (!d.done) continue;
