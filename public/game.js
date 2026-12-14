@@ -606,8 +606,7 @@ function renderResult(guesses) {
   const headline = day.won
     ? `You got it in ${guesses.length}!${forFun() ? '' : ` +${day.points} points${hintCostText()}`}`
     : day.gaveUp ? 'You gave up on this one' : 'Out of guesses';
-  const shareText = `Daily people puzzle #${puzzleNumber(key)}${archive ? ' (archive)' : extra ? ' (extra)' : ''} · ${category.name} (×${category.multiplier})\n` +
-    `${day.won ? guesses.length : day.gaveUp ? 'Gave up' : 'X'}/${maxGuesses}${forFun() ? '' : ` · ${day.points} points`}${hintLevel() ? ` · 💡 ${hintLevel()} ${hintLevel() === 1 ? 'clue' : 'clues'}` : ''}\n${grid}\n${location.origin}`;
+  const shareText = resultShareText(grid);
 
   // Share: the phone's share sheet where there is one, otherwise copy.
   // The grid has colours only, never names, so it doesn't spoil the answer.
@@ -800,6 +799,44 @@ function pickFact(extract) {
     out += ' ' + next;
   }
   return out.length > 400 ? out.slice(0, 397).replace(/\s+\S*$/, '') + '…' : out;
+}
+
+// The text behind "Share result", Wordle style: score first, then the colour
+// grid (never names, so it doesn't spoil the answer), then a link that opens
+// this same puzzle as a challenge, so a friend lands on the same category and
+// their link preview shows it.
+//
+//   Daily people puzzle #13 · Footballers (×1) · 3/7
+//   +3 points · 💡 1 clue · 🔥 4-day streak
+//   🟨⬜🟩⬜🟨⬜
+//   🟩🟩🟩🟩🟩🟩 ✅
+//   Can you beat me? https://…/?day=2026-12-13&cat=football&friend=3
+function resultShareText(grid) {
+  const score = day.won ? `${day.guesses.length}/${maxGuesses}` : day.gaveUp ? 'gave up' : `X/${maxGuesses}`;
+  const tag = archive ? ' (archive)' : extra ? ' (extra)' : bonus ? ' (bonus)' : '';
+  const clues = hintLevel() ? `💡 ${hintLevel()} ${hintLevel() === 1 ? 'clue' : 'clues'}` : '';
+  // The streak only follows the day's first pick, like the Stats tab.
+  const streak = !bonus && !extra && !archive && day.won ? streaks().streak : 0;
+  const details = [
+    forFun() || !day.won ? '' : `+${day.points} ${day.points === 1 ? 'point' : 'points'}`,
+    clues,
+    streak >= 2 ? `🔥 ${streak}-day streak` : '',
+  ].filter(Boolean).join(' · ');
+  return [
+    `Daily people puzzle #${puzzleNumber(key)}${tag} · ${category.name} (×${category.multiplier}) · ${score}`,
+    details,
+    grid,
+    `${day.won ? 'Can you beat me?' : 'Can you get it?'} ${shareLink()}`,
+  ].filter(Boolean).join('\n');
+}
+
+// A link to this exact puzzle with your result in it (the same kind of link as
+// "Challenge a friend"). The bonus round has no such link: it opens the game.
+function shareLink() {
+  if (bonus) return `${location.origin}/`;
+  const u = new URL('/', location.origin);
+  u.search = new URLSearchParams({ day: key, cat: category.id, friend: day.won ? String(day.guesses.length) : 'X' });
+  return u.href;
 }
 
 async function copyResult(text, btn) {
@@ -1174,11 +1211,10 @@ function renderLeaderboard() {
     )));
 }
 
-function renderStats() {
+// Win streaks: consecutive puzzle numbers won. The current one must end today
+// or yesterday.
+function streaks() {
   const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
-  const wins = days.filter(([, d]) => d.won);
-  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + extraPoints();
-  // Streak: consecutive puzzle numbers won, ending today or yesterday.
   let streak = 0, best = 0, run = 0, prev = null;
   for (const [k, d] of days) {
     const n = puzzleNumber(k);
@@ -1186,9 +1222,16 @@ function renderStats() {
     best = Math.max(best, run);
     prev = d.won ? n : null;
   }
-  const lastWin = wins.at(-1);
-  const today = puzzleNumber(TODAY);
-  if (lastWin && today - puzzleNumber(lastWin[0]) <= 1) streak = run;
+  const lastWin = days.filter(([, d]) => d.won).at(-1);
+  if (lastWin && puzzleNumber(TODAY) - puzzleNumber(lastWin[0]) <= 1) streak = run;
+  return { streak, best };
+}
+
+function renderStats() {
+  const days = Object.entries(store.days).filter(([, d]) => d.done).sort(([a], [b]) => a.localeCompare(b));
+  const wins = days.filter(([, d]) => d.won);
+  const points = days.reduce((s, [, d]) => s + (d.points || 0), 0) + extraPoints();
+  const { streak, best } = streaks();
   const rows = [
     ['Puzzles played', days.length],
     ['Wins', `${wins.length}${days.length ? ` (${Math.round((wins.length / days.length) * 100)}%)` : ''}`],
@@ -1499,7 +1542,9 @@ function setupReports() {
 // ---- Anonymous play stats ---------------------------------------------------------
 // When a game ends, sends how it ended, how many guesses were made, and the
 // seconds between guesses to /api/stats, which only adds them to daily totals
-// (see privacy.html). Nothing that identifies the player or the puzzle is sent.
+// (see privacy.html). It also says which puzzle (date and category) it was, so
+// the weekly stats can tell which puzzles were hardest. Nothing that identifies
+// the player is sent.
 // Sent once per game; games started before this existed send no times.
 function sendPlayStats(outcome, via) {
   if (day.statsSent) return;
@@ -1513,6 +1558,8 @@ function sendPlayStats(outcome, via) {
     guesses: day.guesses.length,
     first: t && day.startedAt ? (t[0] - day.startedAt) / 1000 : null,
     gaps: t ? t.slice(1).map((x, i) => (x - t[i]) / 1000) : [],
+    puzzle: key,
+    cat: category.id,
   };
   try {
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });

@@ -52,11 +52,14 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | --- | --- |
 | `public/` | The whole website. These files are what gets hosted. |
 | `public/index.html`, `style.css`, `game.js` | The page, its wiki-style look, and the game logic. |
+| `api/preview.js`, `api/og.js` | Link previews for shared links: the tags and the picture (see below). |
 | `public/data/people.json` | The people and categories the game uses. Made by the build script. |
 | `scripts/categories.mjs` | The list of categories and which Wikidata occupations belong to each. |
 | `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
+| `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
+| `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
 During a game the live site only calls Wikipedia if the player reveals hint 1
@@ -221,6 +224,24 @@ Until the database is connected, the form politely tells players that reports
 aren't set up yet. The form doesn't work with `npm start` (that only serves the
 files); it works on Vercel, including in pull request previews.
 
+## Link previews (iMessage, WhatsApp, X...)
+
+When someone pastes a link to the game into a chat, the app fetches the page to
+build a preview card. Those preview fetchers (not players) are sent to
+`api/preview.js` by a rule in `vercel.json`, which fills in the preview tags for
+that puzzle: today's three categories for the plain address, or the category
+and the friend's guess count for a challenge link (`?day=…&cat=…&friend=3`).
+The picture comes from `api/og.js`. Previews never show the answer.
+
+Players always get the plain page, so this can't slow the game down. Preview
+fetchers don't know the reader's time zone, so "today" in a preview is the UTC
+date; links shared from the game name their day, so those are exact. Pictures
+are cached by Vercel, so the functions rarely run.
+
+To look at a picture, open `/api/og?day=2026-12-13&cat=sport&friend=3` on the
+site. To see the tags a chat app gets, run
+`curl -A WhatsApp/2 https://<your site>/ | grep og:`.
+
 ## Play stats (time between guesses, guesses before quitting)
 
 When a game ends (won, out of guesses, or quit), the page sends `/api/stats`
@@ -236,6 +257,29 @@ median and mode of the time between guesses, time to first guess, guesses
 before quitting and guesses to win, for today, 7, 30, 90 or 365 days, plus
 won/lost/quit counts per mode (daily, extra, bonus, archive) and small
 histograms. Add `&format=json` for the raw numbers. Days are UTC.
+
+Each game also counts toward its puzzle (date and category, never the
+answer or the player), so the page has a **Puzzles** table with how many
+played each one, the share who won, quits and average guesses to win.
+Archive replays aren't counted there.
+
+**Weekly summary.** Every Sunday at 23:41 UTC, `.github/workflows/weekly-stats.yml`
+runs `scripts/weekly-stats.mjs` and opens an issue "Weekly stats: …" with the
+week's games, win rates, hardest and easiest puzzle, where players quit, and a
+spoiler-free line ready to post. It closes the previous week's issue. It uses
+the same `SITE_URL` and `REPORTS_KEY` repository secrets as the reports check,
+and never changes code or data.
+
+## Putting the puzzle on other sites
+
+`/embed` (linked in the footer as "Put the puzzle on your site") gives bloggers
+an `<iframe>` code for `/widget`, a small card with today's three categories
+(light or dark) that opens the game in a new tab. Newsletters can't run
+iframes, so the same page also gives a plain HTML or text link with that day's
+categories. The card reads `/api/today` (category names only, never answers;
+cached for an hour) instead of the 3.5 MB `people.json`. Links carry
+`?ref=embed` or `?ref=newsletter`, which the game ignores but Vercel Analytics
+can count.
 
 ## Trying it on your computer
 
