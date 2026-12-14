@@ -46,8 +46,26 @@ function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
 function mainOccupation(person, category) {
   return person.known?.[0] ?? category.mainOccupations.find((o) => person.occupations.includes(o)) ?? person.occupations[0];
 }
+// Shorter, everyday names for a few long Wikidata jobs, used only for what's
+// shown ("association football player" broke mid-word on small phones).
+// Matching still compares Wikidata's own names.
+const JOB_LABELS = {
+  'association football player': 'footballer',
+  'association football coach': 'football manager',
+  'athletics competitor': 'athlete',
+  'mixed martial arts fighter': 'MMA fighter',
+};
+function jobLabel(job) { return JOB_LABELS[job] ?? job; }
 // The jobs that count as someone's main work for a green occupation tile.
-function mainJobs(person) { return person.known ?? person.occupations; }
+// People without a known job (Michael Faraday, "British scientist") use the
+// category's jobs they have (physicist, chemist, inventor), so a guess who is
+// a writer isn't green just because Faraday once wrote a book. Only if none
+// of those fit does every listed job count.
+function mainJobs(person, category) {
+  if (person.known) return person.known;
+  const inCategory = category.mainOccupations.filter((o) => person.occupations.includes(o));
+  return inCategory.length ? inCategory : person.occupations;
+}
 function lifeStatus(p) { return p.died == null ? 'Living' : `Died ${formatYear(p.died)}`; }
 function formatYear(y) { return y < 0 ? `${-y} BC` : String(y); }
 // Phones and narrow windows (matches the 720px breakpoint in style.css)
@@ -145,13 +163,13 @@ function compare(guess, answer, category) {
   // Occupation
   const occ = mainOccupation(guess, category);
   cells.occupation = {
-    text: occ,
-    state: mainJobs(answer).includes(occ)
+    text: jobLabel(occ),
+    state: mainJobs(answer, category).includes(occ)
       ? 'match'
       : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
     why: answer.occupations.includes(occ)
-      ? `Related work: the mystery person has also worked as a ${occ}, but it isn't what they're best known for.`
-      : `Related work: the mystery person isn't a ${occ}, but shares another of ${guess.name}'s occupations.`,
+      ? `Related work: the mystery person has also worked as a ${jobLabel(occ)}, but it isn't what they're best known for.`
+      : `Related work: the mystery person isn't a ${jobLabel(occ)}, but shares another of ${guess.name}'s occupations.`,
   };
   // Living or dead
   const sameStatus = (guess.died == null) === (answer.died == null);
@@ -354,7 +372,9 @@ function showChooser() {
       ),
     );
   }
-  $('#bonus-teaser').replaceChildren(bonusLink());
+  // The bonus round is only for today (its link always opens today's), so a
+  // past puzzle doesn't advertise it.
+  $('#bonus-teaser').replaceChildren(key === TODAY ? bonusLink() : '');
 }
 
 function startCategory(categoryId, isNew) {
@@ -495,7 +515,7 @@ function renderInfobox(guesses) {
     born: formatYear(answer.born),
     gender: answer.gender,
     country: answer.country,
-    occupation: answer.occupations.slice(0, 3).join(', '),
+    occupation: mainJobs(answer, category).slice(0, 3).join(', '), // what they're known for, not Wikidata's first three
     status: lifeStatus(answer),
     languages: `${answer.sitelinks} Wikipedias`,
   };
@@ -922,7 +942,15 @@ function wrongCount(guesses) { return guesses.filter((g) => g.id !== answer.id).
 // The clues on offer for today's answer.
 function clueOptions() {
   const options = [{ key: 'first', icon: '📖', label: 'First line', after: HINT_AFTER }];
-  (answer.clues ?? []).forEach(([label, value], i) => options.push({ key: `c${i}`, icon: '💡', label, value, after: HINT_AFTER }));
+  // A clue whose value repeats an earlier one is left out (Lenny Kravitz's
+  // album and song are both "Are You Gonna Go My Way"): it would cost points
+  // and tell nothing new. Keys keep their place, so saved games still match.
+  const seen = new Set();
+  (answer.clues ?? []).forEach(([label, value], i) => {
+    const v = normalize(value);
+    if (!seen.has(v)) options.push({ key: `c${i}`, icon: '💡', label, value, after: HINT_AFTER });
+    seen.add(v);
+  });
   if (answer.image) options.push({ key: 'photo', icon: '📷', label: 'Blurred photo', after: HINT2_AFTER });
   return options;
 }
@@ -1097,6 +1125,28 @@ const MAX_SUGGESTIONS = 3;
 function normalize(s) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
+// Edit distance between two short strings, counting a missing, extra or
+// wrong letter, or two swapped letters, as one typo ("wiliams", "hnaks").
+function editDistance(a, b) {
+  let before = null, prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (before && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], before[j - 2] + 1);
+    }
+    before = prev; prev = cur;
+  }
+  return prev[b.length];
+}
+// A typed word is "close" to a word of a name when it's one letter off (two
+// for long words), counting a half-typed word against the start of the name's.
+function nearWord(w, x) {
+  if (x.startsWith(w)) return true;
+  if (w.length < 4) return false;
+  const k = w.length >= 8 ? 2 : 1;
+  return [x, x.slice(0, w.length), x.slice(0, w.length + 1)].some((y) => editDistance(w, y) <= k);
+}
 function setupSearch() {
   const input = $('#guess-input');
   const menu = $('#suggestions');
@@ -1107,9 +1157,10 @@ function setupSearch() {
   const choose = (p) => { input.value = ''; close(); makeGuess(p); if (!isSmallScreen()) input.focus(); };
   const highlight = (i) => {
     active = i;
-    [...menu.children].forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
+    const options = [...menu.querySelectorAll('[role="option"]')]; // not the "Did you mean…" line
+    options.forEach((li, j) => li.setAttribute('aria-selected', String(j === i)));
     if (i >= 0) {
-      menu.children[i]?.scrollIntoView({ block: 'nearest' });
+      options[i]?.scrollIntoView({ block: 'nearest' });
       input.setAttribute('aria-activedescendant', `sugg-${i}`);
     }
   };
@@ -1118,20 +1169,33 @@ function setupSearch() {
     const q = normalize(input.value.trim());
     if (!q) return close();
     const words = q.split(/\s+/);
-    items = pool
-      .filter((p) => !day.guesses.includes(p.id))
-      .map((p) => ({ p, n: normalize(p.name), alt: normalize(p.label ?? '') }))
-      .filter(({ n, alt }) => words.every((w) => n.includes(w)) || (alt && words.every((w) => alt.includes(w))))
+    // The shown name or the Wikidata label (see init) may match.
+    const named = pool.map((p) => ({ p, n: normalize(p.name), alt: normalize(p.label ?? '') }));
+    const fresh = named.filter(({ p }) => !day.guesses.includes(p.id));
+    const rank = (list) => list
       .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.localeCompare(b.n))
       .slice(0, MAX_SUGGESTIONS)
       .map(({ p }) => p);
+    const exact = ({ n, alt }) => words.every((w) => n.includes(w)) || (alt && words.every((w) => alt.includes(w)));
+    items = rank(fresh.filter(exact));
+    // Nothing matches exactly: offer names one typo away ("robin wiliams").
+    let typo = false;
+    if (!items.length) {
+      items = rank(fresh.filter(({ n }) => { const parts = n.split(/[\s-]+/); return words.every((w) => parts.some((x) => nearWord(w, x))); }));
+      typo = items.length > 0;
+    }
+    // Still nothing: say so, and say when it's someone already guessed
+    // (before, "No one called that" made players think they had it wrong).
+    const already = items.length ? null
+      : named.find((x) => day.guesses.includes(x.p.id) && exact(x))?.p;
+    const row = (p, i) => el('li', { id: `sugg-${i}`, class: 'search__item', role: 'option', 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); choose(p); } },
+      el('span', { class: 'search__item-name' }, p.name),
+      el('span', { class: 'search__item-desc' }, hideDates(p.description)),
+    );
     menu.replaceChildren(
       ...(items.length
-        ? items.map((p, i) => el('li', { id: `sugg-${i}`, class: 'search__item', role: 'option', 'aria-selected': 'false', onmousedown: (e) => { e.preventDefault(); choose(p); } },
-            el('span', { class: 'search__item-name' }, p.name),
-            el('span', { class: 'search__item-desc' }, hideDates(p.description)),
-          ))
-        : [el('li', { class: 'search__item search__item--empty' }, `No one called that in ${category.name.toLowerCase()}`)]),
+        ? [typo ? el('li', { class: 'search__item search__item--empty', role: 'presentation' }, 'Did you mean…') : null, ...items.map(row)].filter(Boolean)
+        : [el('li', { class: 'search__item search__item--empty' }, already ? `You already guessed ${already.name}` : `No one called that in ${category.name.toLowerCase()}`)]),
     );
     menu.hidden = false;
     input.setAttribute('aria-expanded', 'true');
