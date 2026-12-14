@@ -237,7 +237,6 @@ before quitting and guesses to win, for today, 7, 30, 90 or 365 days, plus
 won/lost/quit counts per mode (daily, extra, bonus, archive) and small
 histograms. Add `&format=json` for the raw numbers. Days are UTC.
 
-<<<<<<< HEAD
 Each game also counts toward its puzzle (date and category, never the
 answer or the player), so the page has a **Puzzles** table with how many
 played each one, the share who won, quits and average guesses to win.
