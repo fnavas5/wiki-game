@@ -5,9 +5,12 @@
 // particular order (Ronaldinho: Brazil and Spain; Lionel Messi: Argentina,
 // Spain and Italy). The game compares one "main" citizenship, and keeps the
 // others so they can be shown on request. The main one is, in this order:
-//   1. the nationality named first in the person's English Wikidata
-//      description ("Brazilian association football player" → Brazil),
-//      matched by the country's demonym or name ("German-born" is skipped);
+//   1. a nationality named in the person's English Wikidata description
+//      ("Brazilian association football player" → Brazil), matched by the
+//      country's demonym or name ("German-born" and "France born" are
+//      skipped). When the description names more than one ("Turkish-German
+//      association football player"), the country they represent in sport
+//      wins (Mesut Özil played for Germany), otherwise the first one named;
 //   2. the country they represent in sport (Wikidata P1532);
 //   3. the country they were born in;
 //   4. a sovereign state rather than a historical or partial one;
@@ -46,6 +49,14 @@ const STATELESS = "Q223050"; // statelessness
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// Demonyms Wikidata doesn't list for a country but descriptions often use:
+// "English actress" (Millie Bobby Brown), "Scottish", "Welsh" for the United
+// Kingdom; "Hong Kong actor" (Jackie Chan) for the People's Republic of China.
+const EXTRA_DEMONYMS = new Map([
+  ["Q145", ["English", "Scottish", "Welsh", "Northern Irish"]], // United Kingdom
+  ["Q148", ["Hong Kong"]], // People's Republic of China
+]);
+
 // countries: [{ id, name, sovereign }]; facts: { description, sport, born }
 // where sport and born are country qids (or null/undefined).
 // demonyms: Map country qid -> ["Brazilian", ...].
@@ -54,10 +65,11 @@ export function orderCountries(countries, facts, demonyms) {
   const desc = facts.description ?? "";
   const position = (c) => {
     let best = Infinity;
-    for (const word of [c.name, ...(demonyms.get(c.id) ?? [])]) {
+    for (const word of [c.name, ...(demonyms.get(c.id) ?? []), ...(EXTRA_DEMONYMS.get(c.id) ?? [])]) {
       // Whole words only, so "Indian" does not match "Indiana", and not
-      // "German-born", which says where someone was born, not who they are.
-      const m = new RegExp(`(?<![\\p{L}])${escape(word)}(?![\\p{L}]|-born)`, "u").exec(desc);
+      // "German-born" or "France born", which say where someone was born,
+      // not who they are (any kind of hyphen: "Nepali‑born").
+      const m = new RegExp(`(?<![\\p{L}])${escape(word)}(?![\\p{L}]|[-‐‑–\\s]born)`, "u").exec(desc);
       if (m && m.index < best) best = m.index;
     }
     return best;
@@ -69,6 +81,7 @@ export function orderCountries(countries, facts, demonyms) {
     // Marx). It is never the main one unless it is the only value.
     stateless: c.id === STATELESS ? 1 : 0,
     pos: position(c),
+    named: position(c) === Infinity ? 1 : 0,
     sport: c.id === facts.sport ? 0 : 1,
     born: c.id === facts.born ? 0 : 1,
     sovereign: c.sovereign ? 0 : 1,
@@ -76,8 +89,9 @@ export function orderCountries(countries, facts, demonyms) {
   scored.sort(
     (a, b) =>
       a.stateless - b.stateless ||
-      a.pos - b.pos ||
+      a.named - b.named ||
       a.sport - b.sport ||
+      a.pos - b.pos ||
       a.born - b.born ||
       a.sovereign - b.sovereign ||
       a.i - b.i,

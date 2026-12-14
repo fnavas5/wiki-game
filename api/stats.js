@@ -10,6 +10,10 @@
 // between two guesses" or "someone quit after 3 guesses". Medians and modes are
 // worked out from those counters when the page is opened.
 //
+// Each game also adds 1 to a counter for its puzzle (date + category), such
+// as "2026-12-12 sport: lost", so the weekly summary (scripts/weekly-stats.mjs)
+// can name the hardest puzzle. Archive replays aren't counted there.
+//
 // Uses the same Upstash Redis database as api/report.js, and the same password
 // (REPORTS_KEY) to read the totals. Signing in here is separate from the reports
 // page because each page keeps its own cookie.
@@ -28,6 +32,9 @@ const COOKIE = 'stats_session';
 const COOKIE_DAYS = 30;
 const MODES = ['daily', 'extra', 'bonus', 'archive'];
 const OUTCOMES = ['won', 'lost', 'quit'];
+const PUZZLE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const CATEGORY_ID = /^[a-z0-9-]{1,40}$/;
+const puzzleKey = (date) => `stats:puzzle:${date}`;
 
 const REDIS_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
 const REDIS_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -90,6 +97,12 @@ export async function POST(request) {
   const gaps = (Array.isArray(body.gaps) ? body.gaps.slice(0, MAX_GUESSES) : []).map(seconds).filter((g) => g != null);
   const first = seconds(body.first);
   const viaIdle = outcome === 'quit' && body.via === 'idle';
+  // Which puzzle: only today's (give or take a day for time zones), so old or
+  // made-up dates can't fill the database.
+  const now = Date.now();
+  const puzzle = typeof body.puzzle === 'string' && PUZZLE_DATE.test(body.puzzle)
+    && Math.abs(Date.parse(`${body.puzzle}T12:00:00Z`) - now) < 1.5 * 86400000 ? body.puzzle : null;
+  const cat = typeof body.cat === 'string' && CATEGORY_ID.test(body.cat) ? body.cat : null;
 
   const limit = rateKey(request, 'statslimit');
   const key = dayKey(new Date());
@@ -109,6 +122,11 @@ export async function POST(request) {
     if (viaIdle) commands.push(['HINCRBY', `${key}:games`, 'quit:idle', 1]);
   }
   if (outcome === 'won') add('won', guesses);
+  if (puzzle && cat && mode !== 'archive') {
+    const pk = puzzleKey(puzzle);
+    commands.push(['HINCRBY', pk, `${cat}:${outcome}`, 1], ['EXPIRE', pk, ttl]);
+    if (outcome === 'won') commands.push(['HINCRBY', pk, `${cat}:wonGuesses`, guesses]);
+  }
   await redis(...commands);
   return json({ ok: true });
 }
@@ -199,11 +217,27 @@ const pairs = (flat) => {
   return out;
 };
 
+// Per puzzle: { "2026-12-12": { sport: { won, lost, quit, wonGuesses } } }
+function byPuzzle(dates, results) {
+  const out = {};
+  dates.forEach((date, i) => {
+    for (const [field, n] of Object.entries(pairs(results[i]))) {
+      const cut = field.lastIndexOf(':');
+      const cat = field.slice(0, cut), what = field.slice(cut + 1);
+      ((out[date] ??= {})[cat] ??= { won: 0, lost: 0, quit: 0, wonGuesses: 0 })[what] = Number(n);
+    }
+  });
+  return out;
+}
+
 async function totals(days) {
   const names = ['games', 'gap', 'first', 'quit', 'won'];
   const dates = Array.from({ length: days }, (_, i) => new Date(Date.now() - i * 86400000));
+  // Puzzle dates run a day ahead of UTC for players east of it.
+  const puzzleDates = [new Date(Date.now() + 86400000), ...dates].map((d) => d.toISOString().slice(0, 10));
   const commands = dates.flatMap((d) => names.map((n) => ['HGETALL', `${dayKey(d)}:${n}`]));
-  const results = await redis(...commands);
+  const results = await redis(...commands, ...puzzleDates.map((d) => ['HGETALL', puzzleKey(d)]));
+  const puzzleResults = results.splice(commands.length);
   const sums = Object.fromEntries(names.map((n) => [n, {}]));
   results.forEach((r, i) => addInto(sums[names[i % names.length]], pairs(r)));
   return {
@@ -215,6 +249,7 @@ async function totals(days) {
     secondsToFirstGuess: summarize(sums.first),
     guessesBeforeQuit: summarize(sums.quit),
     guessesToWin: summarize(sums.won),
+    puzzles: byPuzzle(puzzleDates, puzzleResults),
   };
 }
 
@@ -238,6 +273,19 @@ function histogram(summary, label, fmt, bucket) {
 const timeBucket = (s) =>
   s >= CAP_SECONDS ? '30 min or more' : s < 10 ? '0–9 s' : s < 20 ? '10–19 s' : s < 30 ? '20–29 s' : s < 60 ? '30–59 s'
     : s < 120 ? '1–2 min' : s < 300 ? '2–5 min' : s < 600 ? '5–10 min' : '10–30 min';
+
+function puzzleTable(puzzles) {
+  const rows = Object.entries(puzzles).sort(([a], [b]) => (a < b ? 1 : -1))
+    .flatMap(([date, cats]) => Object.entries(cats).map(([cat, c]) => {
+      const played = c.won + c.lost + c.quit;
+      return `<tr><td>${esc(date)}</td><td>${esc(cat)}</td><td class="n">${num(played)}</td>`
+        + `<td class="n">${played ? Math.round((c.won / played) * 100) : 0}%</td><td class="n">${num(c.quit)}</td>`
+        + `<td class="n">${c.won ? (c.wonGuesses / c.won).toFixed(1) : '–'}</td></tr>`;
+    }));
+  return rows.length
+    ? `<table><tr><th>Puzzle date</th><th>Category</th><th>Played</th><th>Won</th><th>Quit</th><th>Average guesses to win</th></tr>${rows.join('')}</table>`
+    : '<p class="muted">No games yet. Puzzles are only counted from games finished after this was added.</p>';
+}
 
 export async function GET(request) {
   const url = new URL(request.url);
@@ -277,6 +325,7 @@ export async function GET(request) {
     </table>
     <h2>Finished games</h2>
     ${outcomeRows ? `<table><tr><th>Mode</th><th>Won</th><th>Out of guesses</th><th>Quit</th></tr>${outcomeRows}</table>` : '<p class="muted">No games yet.</p>'}
+    <h2>Puzzles</h2>${puzzleTable(t.puzzles)}
     <h2>Guesses before quitting</h2>${histogram(t.guessesBeforeQuit, 'Guesses made', guessesFmt)}
     <h2>Time between guesses</h2>${histogram(t.secondsBetweenGuesses, 'Gap', time, timeBucket)}
     <p class="muted">Counted only from games finished after this tracking went live. Times are rounded to whole seconds;
