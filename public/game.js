@@ -46,6 +46,16 @@ function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); }
 function mainOccupation(person, category) {
   return person.known?.[0] ?? category.mainOccupations.find((o) => person.occupations.includes(o)) ?? person.occupations[0];
 }
+// Shorter, everyday names for a few long Wikidata jobs, used only for what's
+// shown ("association football player" broke mid-word on small phones).
+// Matching still compares Wikidata's own names.
+const JOB_LABELS = {
+  'association football player': 'footballer',
+  'association football coach': 'football manager',
+  'athletics competitor': 'athlete',
+  'mixed martial arts fighter': 'MMA fighter',
+};
+function jobLabel(job) { return JOB_LABELS[job] ?? job; }
 // The jobs that count as someone's main work for a green occupation tile.
 // People without a known job (Michael Faraday, "British scientist") use the
 // category's jobs they have (physicist, chemist, inventor), so a guess who is
@@ -153,13 +163,13 @@ function compare(guess, answer, category) {
   // Occupation
   const occ = mainOccupation(guess, category);
   cells.occupation = {
-    text: occ,
+    text: jobLabel(occ),
     state: mainJobs(answer, category).includes(occ)
       ? 'match'
       : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
     why: answer.occupations.includes(occ)
-      ? `Related work: the mystery person has also worked as a ${occ}, but it isn't what they're best known for.`
-      : `Related work: the mystery person isn't a ${occ}, but shares another of ${guess.name}'s occupations.`,
+      ? `Related work: the mystery person has also worked as a ${jobLabel(occ)}, but it isn't what they're best known for.`
+      : `Related work: the mystery person isn't a ${jobLabel(occ)}, but shares another of ${guess.name}'s occupations.`,
   };
   // Living or dead
   const sameStatus = (guess.died == null) === (answer.died == null);
