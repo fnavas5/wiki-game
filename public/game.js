@@ -167,6 +167,7 @@ function compare(guess, answer, category) {
     state: mainJobs(answer, category).includes(occ)
       ? 'match'
       : guess.occupations.some((o) => answer.occupations.includes(o)) ? 'close' : 'miss',
+    wrap: true, // long job names wrap, so the wider board still fits
     why: answer.occupations.includes(occ)
       ? `Related work: the mystery person has also worked as a ${jobLabel(occ)}, but it isn't what they're best known for.`
       : `Related work: the mystery person isn't a ${jobLabel(occ)}, but shares another of ${guess.name}'s occupations.`,
@@ -190,9 +191,43 @@ function compare(guess, answer, category) {
     state: guess.sitelinks === answer.sitelinks ? 'match' : ratio <= 0.1 ? 'close' : 'miss',
     why: `Within 10%: the mystery person has articles in a few ${answer.sitelinks > guess.sitelinks ? 'more' : 'fewer'} languages than ${guess.sitelinks}.`,
   };
+  // Height (sports only, see columns()). The answer always has one there;
+  // a guess with no height listed can't be compared.
+  if (answer.height) {
+    const hGap = guess.height ? Math.abs(guess.height - answer.height) : null;
+    cells.height = guess.height ? {
+      text: `${guess.height} cm` + arrow(guess.height, answer.height),
+      state: hGap === 0 ? 'match' : hGap <= CLOSE_CM ? 'close' : 'miss',
+      why: `Within ${CLOSE_CM} cm: the mystery person is ${hGap} cm ${answer.height > guess.height ? 'taller' : 'shorter'} than ${guess.name}.`,
+    } : { text: 'Not listed', state: 'miss', why: '' };
+  }
+  // Awards: how many Wikidata lists. "None listed" counts as 0.
+  const ga = guess.awards ?? 0;
+  const aa = answer.awards ?? 0;
+  const aGap = Math.abs(ga - aa);
+  cells.awards = {
+    text: (ga ? String(ga) : 'None listed') + arrow(ga, aa),
+    state: aGap === 0 ? 'match' : aGap <= closeAwards(aa) ? 'close' : 'miss',
+    why: `Within ${closeAwards(aa)}: the mystery person has a few ${aa > ga ? 'more' : 'fewer'} awards listed than ${guess.name}.`,
+  };
   return cells;
 }
-const COLUMNS = ['born', 'gender', 'country', 'occupation', 'status', 'languages'];
+// Height is only well filled in for athletes, so only sports shows it.
+const SPORTS = new Set(['sports', 'football', 'us-sports', 'sport']);
+const CLOSE_CM = 5; // a height this near the answer's is "close"
+// Awards within 2, or within a fifth for people with many, are "close".
+const closeAwards = (n) => Math.max(2, Math.round(n * 0.2));
+const BASE_COLUMNS = ['born', 'gender', 'country', 'occupation', 'status'];
+function columns() {
+  const sports = SPORTS.has(category.id.replace(/^bonus-/, '')) && answer.height;
+  return [...BASE_COLUMNS, ...(sports ? ['height'] : []), 'awards', 'languages'];
+}
+const COLUMN_HEADS = { born: 'Born', gender: 'Gender', country: 'Citizenship', occupation: 'Occupation', status: 'Status', height: 'Height', awards: 'Awards', languages: 'Languages' };
+const COLUMN_TITLES = {
+  height: 'Height in cm. ↑ the answer is taller, ↓ shorter',
+  awards: 'Number of awards listed on Wikidata. ↑ the answer has more, ↓ fewer',
+  languages: 'Number of Wikipedia language editions with an article',
+};
 
 // ---- App state --------------------------------------------------------------
 let data, peopleById, store, key, day, category, answer, pool;
@@ -435,6 +470,11 @@ function render() {
   const rows = $('#guess-rows');
   closeTip();
   rows.replaceChildren();
+  const COLUMNS = columns();
+  $('#guess-head').replaceChildren(
+    el('th', { scope: 'col' }, '#'), el('th', { scope: 'col' }, 'Person'),
+    ...COLUMNS.map((c) => el('th', { scope: 'col', ...(COLUMN_TITLES[c] ? { title: COLUMN_TITLES[c] } : {}) }, COLUMN_HEADS[c])),
+  );
   const cellsFor = guesses.map((g) => compare(g, answer, category));
   guesses.forEach((g, i) => {
     const cells = cellsFor[i];
@@ -450,7 +490,7 @@ function render() {
     rows.append(tr);
   });
   for (let i = guesses.length; i < maxGuesses && !done; i++) {
-    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: 7 }, i === HINT_AFTER && guesses.length < HINT_AFTER ? 'Clues unlock before this guess' : i === HINT2_AFTER && guesses.length < HINT2_AFTER && answer.image && !hasClue('photo') ? 'The blurred photo unlocks before this guess' : '')));
+    rows.append(el('tr', { class: 'empty' }, el('td', {}, String(i + 1)), el('td', { colspan: COLUMNS.length + 1 }, i === HINT_AFTER && guesses.length < HINT_AFTER ? 'Clues unlock before this guess' : i === HINT2_AFTER && guesses.length < HINT2_AFTER && answer.image && !hasClue('photo') ? 'The blurred photo unlocks before this guess' : '')));
   }
 
   renderCards(guesses, cellsFor);
@@ -461,12 +501,13 @@ function render() {
   justGuessed = false;
 }
 
-// Phones: each guess is a card of six coloured tiles, newest first. The
-// newest card is open; earlier guesses fold into one-line rows with six
+// Phones: each guess is a card of coloured tiles (one per column), newest
+// first. The newest card is open; earlier guesses fold into one-line rows of
 // small squares, and a tap opens or folds them.
-const CARD_LABELS = { born: 'Born', gender: 'Gender', country: 'Citizenship', occupation: 'Occupation', status: 'Status', languages: 'Languages' };
+const CARD_LABELS = COLUMN_HEADS;
 let openCards = new Set(); // guess indexes the player has opened
 function renderCards(guesses, cellsFor) {
+  const COLUMNS = columns();
   const box = $('#guess-cards');
   closeTip();
   if (justGuessed) openCards = new Set();
@@ -504,6 +545,7 @@ function renderCards(guesses, cellsFor) {
 function renderInfobox(guesses) {
   const showAll = day.done;
   const clue = showAll || day.hint;
+  const COLUMNS = columns();
   const known = {};
   for (const g of guesses) {
     const cells = compare(g, answer, category);
@@ -517,9 +559,11 @@ function renderInfobox(guesses) {
     country: answer.country,
     occupation: mainJobs(answer, category).slice(0, 3).join(', '), // what they're known for, not Wikidata's first three
     status: lifeStatus(answer),
+    height: answer.height ? `${answer.height} cm` : '',
+    awards: answer.awards ? `${answer.awards} listed` : 'None listed',
     languages: `${answer.sitelinks} Wikipedias`,
   };
-  const labels = { born: 'Born', gender: 'Gender', country: 'Citizenship', occupation: 'Occupation', status: 'Status', languages: 'Articles in' };
+  const labels = { ...COLUMN_HEADS, languages: 'Articles in' };
 
   $('#ib-name').textContent = showAll ? answer.name : 'Mystery person';
   const img = $('#ib-image');
@@ -610,7 +654,7 @@ function scrollToInfobox() {
 
 function renderInfoboxRows(known, values, labels, showAll) {
   $('#ib-rows').replaceChildren(
-    ...COLUMNS.map((c) => {
+    ...columns().map((c) => {
       const show = showAll || known[c];
       return el('tr', {},
         el('th', { scope: 'row' }, labels[c]),
@@ -633,7 +677,7 @@ function renderResult(guesses) {
   box.className = `result ${day.won ? 'is-win' : 'is-loss'}`;
   const grid = guesses.map((g) => {
     const cells = compare(g, answer, category);
-    const icons = COLUMNS.map((c) => ({ match: '🟩', close: '🟨', miss: '⬜' })[cells[c].state]);
+    const icons = columns().map((c) => ({ match: '🟩', close: '🟨', miss: '⬜' })[cells[c].state]);
     return icons.join('') + (g.id === answer.id ? ' ✅' : '');
   }).join('\n');
   const headline = day.won
@@ -1057,7 +1101,7 @@ function tile(cell, label) {
   const close = cell.state === 'close';
   const more = cell.more || '';
   const tag = label ? 'div' : 'td';
-  const base = label ? `tile ${cell.state}` : cell.state;
+  const base = label ? `tile ${cell.state}` : `${cell.state}${cell.wrap ? ' wrap' : ''}`;
   const content = label ? [el('b', {}, label), el('span', { class: 'tile__text' }, cell.text)] : [cell.text];
   if (!close && !more) return el(tag, { class: base }, ...content);
   const tap = close ? cell.why : more;
