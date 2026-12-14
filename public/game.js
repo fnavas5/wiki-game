@@ -202,8 +202,10 @@ function dateOf(k) { const [y, m, d] = k.split('-').map(Number); return new Date
 
 // ---- Bonus round (?bonus=1) ------------------------------------------------------
 // An optional extra puzzle every day, on top of the daily category pick:
-// weekdays have a theme ("Musicians Monday"), weekends a "Weekend challenge"
-// with the least-looked-up people from every category, worth ×4.
+// weekdays have a theme ("Musicians Monday"), weekends "In the news": people
+// whose Wikipedia views spiked last week (people.json "news", from the weekly
+// refresh, so a week behind), worth ×2. If a week has no news list, the
+// weekend falls back to the "Weekend challenge" (least-looked-up people, ×4).
 // 10 guesses, so a win is worth up to 10 × the multiplier. Bonus points add to
 // your total, but bonus games don't count as daily wins or toward streaks.
 // Saved separately in store.bonus.
@@ -220,6 +222,15 @@ function bonusCategory(k) {
   const theme = THEMES[dateOf(k).getDay()];
   const base = theme && data.categories.find((c) => c.id === theme.cat);
   if (base) return { ...base, id: `bonus-${base.id}`, name: theme.name, themeOf: base.name, bonus: true };
+  const allJobs = [...new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.mainOccupations))];
+  if (data.news?.people?.length) {
+    return {
+      id: 'bonus-news', name: 'In the news', themeOf: 'people in the news last week',
+      tier: 'medium', multiplier: 2, bonus: true, weekend: true,
+      people: data.news.people.filter((id) => peopleById.has(id)),
+      mainOccupations: allJobs,
+    };
+  }
   // Weekend challenge: the least-viewed quarter of everyone in the game.
   const ids = new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.people));
   const people = data.people.filter((p) => ids.has(p.id)).sort((a, b) => (a.views ?? 0) - (b.views ?? 0));
@@ -227,7 +238,7 @@ function bonusCategory(k) {
     id: 'bonus-weekend', name: 'Weekend challenge', themeOf: 'least-known people in the game',
     tier: 'hard', multiplier: 4, bonus: true, weekend: true,
     people: people.slice(0, Math.max(50, Math.floor(people.length / 4))).map((p) => p.id),
-    mainOccupations: [...new Set(data.categories.filter((c) => !c.retired).flatMap((c) => c.mainOccupations))],
+    mainOccupations: allJobs,
   };
 }
 function bonusAnswer(cat, k) {
@@ -347,7 +358,9 @@ function showChooser() {
 }
 
 function startCategory(categoryId, isNew) {
-  category = bonus ? bonusCategory(key) : data.categories.find((c) => c.id === categoryId);
+  // A daily category is labelled and scored by that day's answer (daily.js).
+  category = bonus ? bonusCategory(key)
+    : dailyPuzzle(data, key).find((x) => x.category.id === categoryId)?.category ?? data.categories.find((c) => c.id === categoryId);
   if (!category) { delete book()[key]; save(); return showChooser(); }
   // The answer comes from the fixed daily schedule in people.json. Once a
   // player starts, their answer is also saved, so it never changes for them.
@@ -357,7 +370,7 @@ function startCategory(categoryId, isNew) {
   // never the mystery person (so players can type whoever they think of).
   pool = [...new Set([...category.people, ...(category.alsoGuessable ?? [])])].map((id) => peopleById.get(id)).filter(Boolean);
   if (isNew) {
-    day = book()[key] = { category: category.id, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
+    day = book()[key] = { category: category.id, tier: category.tier, answer: answer.id, guesses: [], done: false, won: false, points: 0 };
     day.startedAt = Date.now(); // for the anonymous play stats (see sendPlayStats)
     if (challenge?.cat === categoryId) day.challenge = challenge.friend;
     save();
@@ -629,7 +642,8 @@ function renderResult(guesses) {
     challengeVerdict(),
     newBadgesBox(),
     el('pre', {}, grid),
-    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Come back tomorrow for three new categories.')),
+    el('p', { class: 'result__share' }, shareBtn, ' ', navigator.share ? copyBtn : '', ' ', bonus ? '' : challengeButton(), ' ', key !== TODAY ? el('a', { href: './?tab=archive' }, 'Play another past puzzle') : bonus || otherCategories().some((c) => !extraGame(c.id)?.done) ? '' : el('span', { class: 'category-card__meta' }, 'Three new categories at midnight.')),
+    key === TODAY ? nextPuzzleLine() : '',
     easyOffer(),
     bonus || key !== TODAY ? '' : otherCategoriesBox(),
     bonus || key !== TODAY ? '' : bonusLink(),
@@ -640,6 +654,39 @@ function renderResult(guesses) {
       el('li', {}, el('button', { class: 'linklike', type: 'button', onclick: () => openReport() }, 'Report a problem')),
     ),
   );
+}
+
+// ---- Streak and "next puzzle in" countdown -------------------------------------
+// Under a finished game of today: the daily streak (first pick only) and a
+// countdown to the next puzzle, which starts at local midnight.
+let countdownTimer = null;
+function untilMidnight() {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next - now;
+}
+function countdownText(ms) {
+  const mins = Math.ceil(ms / 60000);
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+function nextPuzzleLine() {
+  const { streak } = streaks();
+  const time = el('b', {}, countdownText(untilMidnight()));
+  const line = el('p', { class: 'result__next' },
+    streak ? `🔥 ${streak}-day streak · ` : '',
+    '⏰ Next puzzle in ', time);
+  clearInterval(countdownTimer);
+  countdownTimer = setInterval(() => {
+    if (!line.isConnected) { clearInterval(countdownTimer); return; }
+    if (todayKey() !== TODAY) {
+      clearInterval(countdownTimer);
+      line.replaceChildren('⏰ A new puzzle is ready. ', el('a', { href: './' }, 'Play it now'));
+      return;
+    }
+    time.textContent = countdownText(untilMidnight());
+  }, 20000);
+  return line;
 }
 
 // ---- Today's other categories -------------------------------------------------
@@ -1286,7 +1333,7 @@ const BADGES = [
   { id: 'hard', icon: '⛰️', name: 'Deep cut', desc: 'Win a Hard category.' },
   { id: 'full-set', icon: '🗂️', name: 'Full set', desc: 'Finish all three of a day\'s categories.' },
   { id: 'bonus', icon: '🎁', name: 'Bonus hunter', desc: 'Win a bonus round.' },
-  { id: 'weekend', icon: '🌙', name: 'Weekend warrior', desc: 'Win a Weekend challenge.' },
+  { id: 'weekend', icon: '🌙', name: 'Weekend warrior', desc: 'Win a weekend bonus round.' },
   { id: 'streak-3', icon: '🔥', name: 'On a roll', desc: 'Win 3 days in a row.' },
   { id: 'streak-7', icon: '📅', name: 'Full week', desc: 'Win 7 days in a row.' },
   { id: 'streak-30', icon: '🏆', name: 'Regular', desc: 'Win 30 days in a row.' },
@@ -1297,6 +1344,7 @@ const BADGES = [
 // Thursday bonus round, so it takes the Scientists category's tier).
 function tierOf(categoryId) {
   if (categoryId === 'bonus-weekend') return 'hard';
+  if (categoryId === 'bonus-news') return 'medium';
   const id = String(categoryId ?? '').replace(/^bonus-/, '');
   return data.categories.find((c) => c.id === id)?.tier;
 }
@@ -1318,9 +1366,9 @@ function badgesMet() {
   if (wins.some(({ d }) => d.guesses.length <= 3)) met.add('quick');
   if (wins.some(({ d }) => d.guesses.length === 1)) met.add('bullseye');
   if (wins.some(({ d }) => !(d.hints ?? (d.hint ? 2 : 0)))) met.add('no-hints');
-  if (wins.some(({ d }) => tierOf(d.category) === 'hard')) met.add('hard');
+  if (wins.some(({ d }) => (d.tier ?? tierOf(d.category)) === 'hard')) met.add('hard');
   if (wins.some(({ kind }) => kind === 'bonus')) met.add('bonus');
-  if (wins.some(({ kind, d }) => kind === 'bonus' && d.category === 'bonus-weekend')) met.add('weekend');
+  if (wins.some(({ kind, d }) => kind === 'bonus' && ['bonus-weekend', 'bonus-news'].includes(d.category))) met.add('weekend');
   // Full set: the day's first pick plus both other categories, all finished.
   for (const [k, d] of Object.entries(store.days)) {
     if (!d.done) continue;
