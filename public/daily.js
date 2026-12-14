@@ -112,10 +112,5 @@ export function dailyPuzzle(data, key) {
       .map((x) => ({ ...x, category: asPlayed(x.category, x.tier) }));
     if (out.length) return out;
   }
-  if (data.people?.some((p) => p.tier)) {
-    const tiers = new Map(data.people.map((p) => [p.id, p.tier]));
-    const picks = pickDay(data.categories, (id) => tiers.get(id), key);
-    if (picks.length === 3) return picks.map((x) => ({ ...x, category: asPlayed(x.category, x.tier) }));
-  }
   return pickCategories(data.categories, key).map((c) => ({ category: c, answer: pickAnswer(c, key) }));
 }
