@@ -228,7 +228,7 @@ files); it works on Vercel, including in pull request previews.
 
 When someone pastes a link to the game into a chat, the app fetches the page to
 build a preview card. Those preview fetchers (not players) are sent to
-`api/preview.js` by a rule in `vercel.json`, which fills in the preview tags for
+`api/preview.js` by `middleware.js`, which fills in the preview tags for
 that puzzle: today's three categories for the plain address, or the category
 and the friend's guess count for a challenge link (`?day=…&cat=…&friend=3`).
 The picture comes from `api/og.js`. Previews never show the answer.
