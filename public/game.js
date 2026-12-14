@@ -1540,7 +1540,9 @@ function setupReports() {
 // ---- Anonymous play stats ---------------------------------------------------------
 // When a game ends, sends how it ended, how many guesses were made, and the
 // seconds between guesses to /api/stats, which only adds them to daily totals
-// (see privacy.html). Nothing that identifies the player or the puzzle is sent.
+// (see privacy.html). It also says which puzzle (date and category) it was, so
+// the weekly stats can tell which puzzles were hardest. Nothing that identifies
+// the player is sent.
 // Sent once per game; games started before this existed send no times.
 function sendPlayStats(outcome, via) {
   if (day.statsSent) return;
@@ -1554,6 +1556,8 @@ function sendPlayStats(outcome, via) {
     guesses: day.guesses.length,
     first: t && day.startedAt ? (t[0] - day.startedAt) / 1000 : null,
     gaps: t ? t.slice(1).map((x, i) => (x - t[i]) / 1000) : [],
+    puzzle: key,
+    cat: category.id,
   };
   try {
     const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
