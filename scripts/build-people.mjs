@@ -617,10 +617,12 @@ async function main() {
     const members = assigned.get(cat.id)
       .filter((p) => measure !== "pageviews" || p.views >= MIN_VIEWS)
       .sort((a, b) => score(b) - score(a));
-    const keep = cat.includes
-      ? MAX_PER_CATEGORY
+    const max = cat.maxPeople ?? MAX_PER_CATEGORY;
+    // maxPeople also skips the top-fraction rule: keep that many if there are.
+    const keep = cat.includes || cat.maxPeople
+      ? max
       : Math.min(
-          MAX_PER_CATEGORY,
+          max,
           Math.max(
             MIN_PER_CATEGORY,
             Math.round(raw.candidateCount[cat.id] * KEEP_TOP_FRACTION),
@@ -675,12 +677,20 @@ async function main() {
   // all possible answers in the game: the day's puzzle labels and scores a
   // category by its answer, so a Hard category can still serve an Easy pick
   // (see daily.js). Easy is the top ANSWER_TIERS.easy, and so on.
+  // The cut-offs come from each category's first MAX_PER_CATEGORY people
+  // only, so a category that keeps more (Movie stars, maxPeople) gets more
+  // Medium and Hard answers without making everyone else's tiers harder.
   const answerIds = new Set(categories.flatMap((c) => c.people));
-  const byViews = [...answerIds].map((id) => people.get(id)).sort((a, b) => score(b) - score(a));
-  byViews.forEach((p, i) => {
-    const f = i / byViews.length;
-    p.tier = f < ANSWER_TIERS.easy ? "easy" : f < ANSWER_TIERS.easy + ANSWER_TIERS.medium ? "medium" : "hard";
-  });
+  const base = [...new Set(categories.flatMap((c) => c.people.slice(0, MAX_PER_CATEGORY)))]
+    .map((id) => score(people.get(id)))
+    .sort((a, b) => b - a);
+  const easyCut = base[Math.floor(base.length * ANSWER_TIERS.easy)];
+  const mediumCut = base[Math.floor(base.length * (ANSWER_TIERS.easy + ANSWER_TIERS.medium))];
+  for (const id of answerIds) {
+    const p = people.get(id);
+    p.tier = score(p) > easyCut ? "easy" : score(p) > mediumCut ? "medium" : "hard";
+  }
+  console.log(`  Answer tiers: Easy above ${easyCut}, Medium above ${mediumCut}, Hard below.`);
   for (const p of people.values()) if (!answerIds.has(p.id)) delete p.tier;
   for (const c of categories) {
     console.log(
