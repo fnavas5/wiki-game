@@ -57,6 +57,15 @@ const PAGEVIEW_WORKERS = 3; // pageview requests in flight at once
 const PAGEVIEWS = process.env.PAGEVIEWS !== "off"; // PAGEVIEWS=off skips the API
 const TIER_NAMES = ["easy", "medium", "hard"];
 const MULTIPLIER = { easy: 1, medium: 2, hard: 3 };
+// Share of all possible answers in each answer tier, most viewed first.
+const ANSWER_TIERS = { easy: 0.2, medium: 0.4, hard: 0.4 };
+// "In the news" (the weekend bonus round): people whose views last week were
+// at least NEWS_RATIO times their typical day and at least NEWS_MIN_VIEWS a
+// day. Up to NEWS_MAX people, most viewed last week first.
+const NEWS_RATIO = 4;
+const NEWS_MIN_VIEWS = 3000;
+const NEWS_MAX = 40;
+const NEWS_MIN = 5; // fewer than this: no In the news round this week
 // ----------------------------------------------------------------------------
 
 const USER_AGENT =
@@ -166,7 +175,10 @@ function year(dateStrings) {
 
 // Step 3: pageviews over the 365 days up to yesterday (so a weekly run
 // really does pick up the latest week).
-// Returns average views per day, or null if this one article kept failing.
+// Returns { median, mean, week }: views on a typical day (the median of the
+// 365 days, so a one-week news spike doesn't make someone look famous), the
+// average day, and the average day over the last 7 days. null if this one
+// article kept failing.
 const DAY = 86400000;
 const viewsEnd = new Date(Math.floor(Date.now() / DAY) * DAY - DAY); // yesterday, UTC
 const viewsStart = new Date(viewsEnd - 364 * DAY);
@@ -189,11 +201,9 @@ async function pageviews(title) {
     }
     if (res?.ok) {
       const json = await res.json();
-      const total = json.items.reduce((sum, m) => sum + m.views, 0);
-      const days = (end - start) / DAY + 1;
-      return Math.round(total / days);
+      return viewStats(json.items.map((m) => m.views), (end - start) / DAY + 1);
     }
-    if (res?.status === 404) return 0; // no views recorded
+    if (res?.status === 404) return { median: 0, mean: 0, week: 0 }; // no views recorded
     if (res && res.status !== 429 && res.status < 500) return null;
     if (attempt < 6) {
       const retryAfter = Number(res?.headers.get("retry-after")) * 1000;
@@ -201,6 +211,18 @@ async function pageviews(title) {
     }
   }
   return null;
+}
+
+// Days with no views are missing from the API's answer, so count them as 0.
+export function viewStats(daily, days) {
+  const all = [...daily, ...Array(Math.max(0, days - daily.length)).fill(0)];
+  const total = all.reduce((a, b) => a + b, 0);
+  const lastWeek = daily.slice(-7);
+  return {
+    median: Math.round(median(all)),
+    mean: Math.round(total / days),
+    week: Math.round(lastWeek.reduce((a, b) => a + b, 0) / 7),
+  };
 }
 
 function median(nums) {
@@ -429,7 +451,8 @@ async function main() {
     } catch {}
     cache.window = viewsWindowKey();
     cache.views ??= {};
-    const todo = [...people.values()].filter((p) => !(p.wiki in cache.views));
+    // Older caches saved one number per person; fetch those again.
+    const todo = [...people.values()].filter((p) => typeof cache.views[p.wiki] !== "object");
     console.log(
       `Getting pageviews for ${todo.length} people (${people.size - todo.length} already saved). This takes a while…`,
     );
@@ -465,8 +488,13 @@ async function main() {
     await writeFile(VIEWS_CACHE, JSON.stringify(cache));
     console.log("");
     let missing = 0;
+    // A person's popularity is views on a typical day (see pageviews()).
     for (const p of people.values()) {
-      if (p.wiki in cache.views) p.views = cache.views[p.wiki];
+      const v = cache.views[p.wiki];
+      if (typeof v === "object") {
+        p.views = v.median;
+        p.weekViews = v.week; // only used for "In the news" below, not saved
+      }
       else missing++;
     }
     if (missing > people.size * 0.02) {
@@ -478,7 +506,7 @@ async function main() {
     } else if (missing) {
       // A handful of failures: leave those people out rather than guess.
       for (const p of [...people.values()])
-        if (!(p.wiki in cache.views)) people.delete(p.id);
+        if (typeof cache.views[p.wiki] !== "object") people.delete(p.id);
       console.log(`  Left out ${missing} people whose pageviews failed.`);
     }
   }
@@ -561,6 +589,17 @@ async function main() {
     c.tier = TIER_NAMES[Math.min(2, Math.floor((i * 3) / ranked.length))];
     c.multiplier = MULTIPLIER[c.tier];
   });
+  // Each possible answer also gets its own tier, from how they rank among
+  // all possible answers in the game: the day's puzzle labels and scores a
+  // category by its answer, so a Hard category can still serve an Easy pick
+  // (see daily.js). Easy is the top ANSWER_TIERS.easy, and so on.
+  const answerIds = new Set(categories.flatMap((c) => c.people));
+  const byViews = [...answerIds].map((id) => people.get(id)).sort((a, b) => score(b) - score(a));
+  byViews.forEach((p, i) => {
+    const f = i / byViews.length;
+    p.tier = f < ANSWER_TIERS.easy ? "easy" : f < ANSWER_TIERS.easy + ANSWER_TIERS.medium ? "medium" : "hard";
+  });
+  for (const p of people.values()) if (!answerIds.has(p.id)) delete p.tier;
   for (const c of categories) {
     console.log(
       `  ${c.name}: kept ${c.people.length} of ${raw.candidateCount[c.id]}, median ${c.medianPopularity} ${measure} → ${c.tier}` +
@@ -568,11 +607,36 @@ async function main() {
     );
   }
 
+  // In the news: who spiked over the last 7 days. People who died in the
+  // last two months are left out (a death is a spike nobody wants to guess).
+  // The weekly refresh runs on Sunday, so the weekend round uses the week
+  // before: a week behind, but needing no extra job.
+  const news = [];
+  if (measure === "pageviews") {
+    const recentDeathYear = new Date(viewsEnd - 60 * DAY).getUTCFullYear();
+    news.push(...[...people.values()]
+      .filter((p) => p.weekViews >= NEWS_MIN_VIEWS && p.weekViews >= NEWS_RATIO * Math.max(1, p.views))
+      .filter((p) => p.died == null || p.died < recentDeathYear)
+      .sort((a, b) => b.weekViews - a.weekViews)
+      .slice(0, NEWS_MAX));
+    news.forEach((p) => used.add(p.id));
+    console.log(`  In the news: ${news.length} people (${news.slice(0, 5).map((p) => p.name).join(", ")}…)`);
+  }
+  for (const p of people.values()) delete p.weekViews;
+
   const out = {
     builtAt: new Date().toISOString(),
     popularityMeasure: measure,
     source: "Wikidata (CC0) and Wikimedia Pageviews",
     categories,
+    // The weekend bonus round's people, from the 7 days up to `to`.
+    news: news.length >= NEWS_MIN
+      ? {
+          from: new Date(viewsEnd - 6 * DAY).toISOString().slice(0, 10),
+          to: viewsEnd.toISOString().slice(0, 10),
+          people: news.map((p) => p.id),
+        }
+      : null,
     people: [...people.values()].filter((p) => used.has(p.id)),
   };
   const usedCountries = new Set(out.people.flatMap((p) => p.countries));
