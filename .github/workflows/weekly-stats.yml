@@ -1,0 +1,50 @@
+# Every Sunday evening, writes a short summary of the week's anonymous play
+# stats (games played, win rates, the hardest puzzle, where players quit, and a
+# ready-to-post line) and opens it as a GitHub issue titled "Weekly stats: …".
+# Last week's issue is closed when the new one opens.
+#
+# Uses the same two repository secrets as the reports storage check:
+#   SITE_URL     your live site, e.g. https://wiki-game-xxxx.vercel.app
+#   REPORTS_KEY  the stats/reports password (sent in a header, never in the address)
+# Until both are set, it does nothing.
+#
+# This job only reads numbers and opens an issue. It never changes code or data.
+# Run it by hand: GitHub → Actions → "Weekly stats summary" → Run workflow.
+name: Weekly stats summary
+
+on:
+  schedule:
+    - cron: "41 23 * * 0" # Sundays 23:41 UTC (6:41 PM Eastern in winter)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Write the summary and open an issue
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REPORTS_KEY: ${{ secrets.REPORTS_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$SITE_URL" ] || [ -z "$REPORTS_KEY" ]; then
+            echo "::notice::SITE_URL or REPORTS_KEY secret not set; skipping."
+            exit 0
+          fi
+          node scripts/weekly-stats.mjs > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          title="Weekly stats: $(head -1 summary.md | sed 's/^## Weekly stats: //')"
+          for n in $(gh issue list --repo "$REPO" --state open --search 'in:title "Weekly stats:"' --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$REPO" --comment "Replaced by this week's summary."
+          done
+          gh issue create --repo "$REPO" --title "$title" --body-file summary.md --label data
