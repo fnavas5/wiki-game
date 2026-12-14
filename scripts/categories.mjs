@@ -16,6 +16,10 @@
 //   minSitelinks (optional) first cut: articles in at least this many
 //                languages. Default MIN_SITELINKS in build-people.mjs (40).
 //                Lower for categories famous mostly in English.
+//   maxPeople    (optional) how many possible answers to keep, instead of
+//                MAX_PER_CATEGORY (250). Movie stars keep more, so its pool
+//                goes past the most famous stars and Movies can be a Medium
+//                or Hard pick on some days.
 //   guessPool    (optional) how many people can be TYPED as a guess in this
 //                category. Mystery people still only come from the category's
 //                normal (smaller, most popular) list; the rest are guess-only,
@@ -33,7 +37,8 @@ export const CATEGORIES = [
     family: "pop",
     occupations: { Q33999: "actor", Q10800557: "film actor" },
     keywords: ["actor", "actress", "film star", "movie star"],
-    guessPool: 1500,
+    maxPeople: 1900,
+    guessPool: 2100,
   },
   {
     id: "tv",

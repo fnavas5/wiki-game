@@ -8,7 +8,7 @@
 // /api/ calls and Vercel analytics always go to the network.
 //
 // Bump VERSION to throw away every old cached copy.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `people-puzzle-${VERSION}`;
 
 // Saved on install, so the first offline open works even if the player
@@ -62,5 +62,27 @@ self.addEventListener('fetch', (event) => {
       }
       throw err;
     }
+  })());
+});
+
+// ---- Daily reminders ----------------------------------------------------------
+// api/push.js sends an empty push at the hour the player picked. The text is
+// written here, so nothing about the player or the puzzle passes through the
+// push services.
+self.addEventListener('push', (event) => {
+  event.waitUntil(self.registration.showNotification('Daily people puzzle', {
+    body: "Today's mystery person is ready. Can you guess them in seven tries?",
+    icon: '/icon-192.png',
+    tag: 'daily-reminder', // a new reminder replaces yesterday's if it's still there
+  }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = wins.find((w) => new URL(w.url).origin === self.location.origin);
+    if (open) { await open.navigate('/').catch(() => {}); return open.focus(); }
+    return self.clients.openWindow('/');
   })());
 });

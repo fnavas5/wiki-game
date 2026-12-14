@@ -598,3 +598,6 @@ a.category-card:hover { text-decoration: none; }
 .install-offer__steps { margin: 0 0 0.5rem; padding-left: 1.4rem; }
 .install-offer__share { display: inline-block; font-size: 1.1em; line-height: 1; }
 .install-offer__actions { margin: 0; }
+.reminder__hour { font: inherit; padding: 0.3rem 0.4rem; border: 1px solid var(--border-color-base); border-radius: 2px; background: var(--background-color-base); }
+.reminder__label { white-space: nowrap; }
+.reminder__message { margin: 0.5rem 0 0; font-size: 0.9rem; }
