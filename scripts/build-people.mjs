@@ -28,6 +28,7 @@ import { CATEGORIES, CATEGORY_FIXES } from "./categories.mjs";
 import { addSchedule } from "./schedule.mjs";
 import { addKnownFor } from "./known-for.mjs";
 import { addClues } from "./clues.mjs";
+import { addBirthdays } from "./birthdays.mjs";
 import { addAttributes } from "./attributes.mjs";
 import { mainCategory, categoriesOf } from "./assign.mjs";
 import {
@@ -754,6 +755,8 @@ async function main() {
     const old = new Map((previous?.people ?? []).map((p) => [p.id, p.clues]));
     for (const p of out.people) if (old.get(p.id)) p.clues = old.get(p.id);
   }
+  // Birthdays, for "Born on this day" and holiday bonus rounds.
+  await addBirthdays(out, previous);
   // Height and award counts to compare guesses with (issue #26). Same
   // fallback: keep last week's values if Wikidata fails.
   try {
