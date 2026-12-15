@@ -24,7 +24,10 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # A normal week takes about 2 to 2.5 hours. The first run after a cache
+    # is lost fetches everyone (about 20,000 people) and can take longer; if
+    # it runs out of time, run it again: it carries on from where it stopped.
+    timeout-minutes: 340
     steps:
       - uses: actions/checkout@v4
 
@@ -32,17 +35,33 @@ jobs:
         with:
           node-version: 22
 
-      # Keep pageviews fetched so far, so a rerun after a failure resumes.
-      - uses: actions/cache@v4
+      # Pageviews and Wikidata facts from earlier runs. Quieter people reuse
+      # them for a few weeks (see TAIL_VIEWS in build-people.mjs), and a rerun
+      # after a failure resumes.
+      - uses: actions/cache/restore@v4
         with:
-          path: .cache/pageviews.json
-          key: pageviews-${{ github.run_id }}
-          restore-keys: pageviews-
+          path: |
+            .cache/pageviews.json
+            .cache/wikidata-people.json
+          key: build-cache-${{ github.run_id }}
+          restore-keys: |
+            build-cache-
+            pageviews-
 
       - name: Build people data
+        timeout-minutes: 320
         env:
           REQUIRE_PAGEVIEWS: "1"
         run: node scripts/build-people.mjs
+
+      # Saved even when the build fails or runs out of time.
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('.cache/pageviews.json') != ''
+        with:
+          path: |
+            .cache/pageviews.json
+            .cache/wikidata-people.json
+          key: build-cache-${{ github.run_id }}
 
       - name: Commit if changed
         run: |
