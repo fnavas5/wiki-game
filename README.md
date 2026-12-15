@@ -102,6 +102,12 @@ pageviews for the 365 days up to the day before. If the data changed, it commits
 `people.json` to `main`, and Vercel redeploys the site a minute later.
 
 - To run it now: on GitHub open **Actions → Weekly data refresh → Run workflow**.
+- It looks at about 20,000 people and takes 2 to 2.5 hours. People under 1,000
+  views a day (guess-only people and Hard answers) keep their Wikidata facts
+  and pageviews for up to four weeks, and a quarter of them are fetched again
+  each week, so a normal week stays under the time limit. The first run after
+  GitHub's saved cache is lost fetches everyone and can run out of time; run it
+  again and it carries on.
 - If Wikipedia's pageviews service refuses GitHub's servers, the job stops
   without changing anything and GitHub emails you. Running it again resumes where
   it stopped. If it keeps failing, use the steps below on your own computer.

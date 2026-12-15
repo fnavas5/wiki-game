@@ -53,7 +53,14 @@ const MIN_VIEWS = 200; // never keep anyone with fewer daily pageviews than this
 const PRESELECT = 600; // most-linked people per category to look at closely
 // Categories with a guessPool (categories.mjs) look at this many times their
 // guess pool instead, so the guess-only people can still be ranked by views.
-const GUESS_PRESELECT_FACTOR = 2;
+const GUESS_PRESELECT_FACTOR = 1.5;
+// The weekly refresh looks at about 20,000 people, too many to fetch afresh
+// every week. People under TAIL_VIEWS daily views (guess-only and Hard
+// answers, whose rank barely moves) keep their Wikidata facts and pageviews
+// for up to REUSE_WEEKS weeks: a quarter of them are fetched again each week.
+// Everyone above TAIL_VIEWS is fetched every run.
+const TAIL_VIEWS = 1000;
+const REUSE_WEEKS = 4;
 const PAGEVIEW_WORKERS = 3; // pageview requests in flight at once
 const PAGEVIEWS = process.env.PAGEVIEWS !== "off"; // PAGEVIEWS=off skips the API
 const TIER_NAMES = ["easy", "medium", "hard"];
@@ -83,6 +90,24 @@ const CACHE = new URL("../.cache/wikidata-people.json", import.meta.url);
 const VIEWS_CACHE = new URL("../.cache/pageviews.json", import.meta.url);
 // Saved pageviews are only reused for the same 365-day window.
 const viewsWindowKey = () => viewsEnd.toISOString().slice(0, 10);
+// Which refresh week a run is in, from the last day of its pageviews window.
+const weekOf = (dayKey) => Math.floor(Date.parse(dayKey) / (7 * 86400000));
+// Each person's turn in the REUSE_WEEKS cycle, from their id or title.
+function slot(key) {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % REUSE_WEEKS;
+}
+// Data fetched on `day` (a pageviews window key) can still be used this run:
+// always on the same day; for the tail, until it's that person's turn again.
+export function reusable(day, key, tail, nowDay = viewsWindowKey()) {
+  if (!day) return false;
+  if (day === nowDay) return true;
+  if (!tail) return false;
+  const age = weekOf(nowDay) - weekOf(day);
+  if (age < 0 || age >= REUSE_WEEKS) return false;
+  return age === 0 || weekOf(nowDay) % REUSE_WEEKS !== slot(key);
+}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
@@ -407,11 +432,24 @@ async function fetchPeople() {
   const allIds = [
     ...new Set([...categoryMembers.values()].flatMap((s) => [...s])),
   ];
-  console.log(`Fetching details for ${allIds.length} people…`);
-  for (let i = 0; i < allIds.length; i += 150) {
-    for (const p of await details(allIds.slice(i, i + 150))) byId.set(p.id, p);
+  // Tail people fetched in a recent week keep their facts (see TAIL_VIEWS).
+  const prevRaw = await readFile(CACHE, "utf8").then(JSON.parse).catch(() => null);
+  const prevViews = await readFile(VIEWS_CACHE, "utf8").then(JSON.parse).catch(() => ({}));
+  const prevPeople = new Map((prevRaw?.people ?? []).map((p) => [p.id, p]));
+  const reused = [];
+  const ids = [];
+  for (const id of allIds) {
+    const old = prevPeople.get(id);
+    const v = old && prevViews.views?.[old.wiki];
+    const tail = typeof v === "object" && v.median < TAIL_VIEWS;
+    if (old && reusable(old.fetched, id, tail)) reused.push(old);
+    else ids.push(id);
+  }
+  console.log(`Fetching details for ${ids.length} people (${reused.length} reused from recent weeks)…`);
+  for (let i = 0; i < ids.length; i += 150) {
+    for (const p of await details(ids.slice(i, i + 150))) byId.set(p.id, p);
     process.stdout.write(
-      `  ${Math.min(i + 150, allIds.length)}/${allIds.length}\r`,
+      `  ${Math.min(i + 150, ids.length)}/${ids.length}\r`,
     );
     await sleep(500);
   }
@@ -427,6 +465,11 @@ async function fetchPeople() {
   // person's main citizenship is on (a person's "continents" covers all of
   // their citizenships).
   const countryContinents = {};
+  for (const p of reused) {
+    people.set(p.id, p);
+    for (const c of p.countries)
+      if (prevRaw.countryContinents?.[c]) countryContinents[c] = prevRaw.countryContinents[c];
+  }
   for (const p of byId.values()) {
     const born = year(p.births);
     const countries = rankCountries(p, facts.get(p.id), demonyms, successors);
@@ -458,6 +501,7 @@ async function fetchPeople() {
       ...(genres.has(p.id) ? { genres: genres.get(p.id) } : {}),
       sitelinks: p.sitelinks,
       image: thumb(p.image),
+      fetched: viewsWindowKey(), // when these facts were fetched; not saved
     });
   }
   return {
@@ -530,14 +574,25 @@ async function main() {
   if (measure === "pageviews") {
     try {
       cache = JSON.parse(await readFile(VIEWS_CACHE, "utf8"));
-      if (cache.window !== viewsWindowKey()) cache = {};
     } catch {}
-    cache.window = viewsWindowKey();
     cache.views ??= {};
-    // Older caches saved one number per person; fetch those again.
-    const todo = [...people.values()].filter((p) => typeof cache.views[p.wiki] !== "object");
+    // Caches from before per-person dates: every entry is from cache.window.
+    for (const v of Object.values(cache.views))
+      if (typeof v === "object" && !v.day) v.day = cache.window;
+    // Keep only entries for people still looked at, and fetch again whoever
+    // isn't in the tail or whose turn it is (see TAIL_VIEWS).
+    const titles = new Set([...people.values()].map((p) => p.wiki));
+    for (const t of Object.keys(cache.views)) if (!titles.has(t)) delete cache.views[t];
+    const fresh = (p) => {
+      const v = cache.views[p.wiki];
+      return typeof v === "object" && reusable(v.day, p.id, v.median < TAIL_VIEWS);
+    };
+    const todo = [...people.values()].filter((p) => !fresh(p));
+    // App views (bot check) are only reused on the same day.
+    if (cache.window !== viewsWindowKey()) cache.app = {};
+    cache.window = viewsWindowKey();
     console.log(
-      `Getting pageviews for ${todo.length} people (${people.size - todo.length} already saved). This takes a while…`,
+      `Getting pageviews for ${todo.length} people (${people.size - todo.length} saved from recent runs). This takes a while…`,
     );
     let n = 0;
     let failedInARow = 0;
@@ -557,7 +612,7 @@ async function main() {
             );
         } else {
           failedInARow = 0;
-          cache.views[p.wiki] = views;
+          cache.views[p.wiki] = { ...views, day: viewsWindowKey() };
         }
         if (++n % 50 === 0) {
           process.stdout.write(`  ${n}/${todo.length}\r`);
@@ -576,7 +631,8 @@ async function main() {
       const v = cache.views[p.wiki];
       if (typeof v === "object") {
         p.views = v.median;
-        p.weekViews = v.week; // only used for "In the news" below, not saved
+        // Only used for "In the news" below, not saved. A reused week is old news.
+        p.weekViews = v.day === viewsWindowKey() ? v.week : 0;
       }
       else missing++;
     }
@@ -655,7 +711,12 @@ async function main() {
     if (!cat.guessPool) continue;
     const c = categories.find((x) => x.id === cat.id);
     const answers = new Set(c.people);
-    const jobs = new Set(Object.values(cat.occupations));
+    // Broad categories (Musicians, Sports) also take the jobs of the
+    // narrower ones they include: a guitarist can be typed in Musicians.
+    const jobs = new Set([
+      ...Object.values(cat.occupations),
+      ...(cat.includes ?? []).flatMap((id) => Object.values(CATEGORIES.find((x) => x.id === id).occupations)),
+    ]);
     const extra = [...people.values()]
       .filter((p) => !answers.has(p.id) && p.occupations.some((o) => jobs.has(o)))
       .filter((p) => measure !== "pageviews" || p.views >= MIN_VIEWS)
@@ -720,6 +781,7 @@ async function main() {
   for (const p of people.values()) {
     delete p.weekViews;
     delete p.botTraffic;
+    delete p.fetched;
   }
 
   const out = {
