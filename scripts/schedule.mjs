@@ -17,12 +17,17 @@
 //   - Past dates are kept forever, so the past-puzzles archive and the answer
 //     pages (/puzzle/<date>) always show the person who was really the answer.
 //   - A person isn't an answer again in the same category within REPEAT_GAP days.
+//   - On a big holiday (see holidays.mjs) no answer is a politician or a
+//     controversial person. Future holiday dates that break this rule are
+//     picked again on every run (never today or tomorrow, which some time
+//     zones may already be playing).
 //   - Every scheduled answer stays in the data and in its category's people,
 //     even if new pageviews would have pushed them out.
 
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { pickCategories, pickAnswer, pickDay, EPOCH } from "../public/daily.js";
+import { bigHoliday, isControversial, HOLIDAY_SKIP_CATEGORIES } from "./holidays.mjs";
 
 const AHEAD = 28; // days scheduled ahead
 const REPEAT_GAP = 90; // days before someone can be an answer again
@@ -45,6 +50,16 @@ export function addSchedule(out, previous = null, now = Date.now()) {
     schedule[key] = entry;
   }
 
+  // Big holidays: re-pick any future holiday that has a politician or a
+  // controversial person as an answer.
+  const byIdNow = new Map(out.people.map((p) => [p.id, p]));
+  const holidayOk = (entry) => entry.every(({ category, answer }) =>
+    !HOLIDAY_SKIP_CATEGORIES.has(category) && !(byIdNow.has(answer) && isControversial(byIdNow.get(answer))));
+  for (const [key, entry] of Object.entries(schedule)) {
+    if (key > dateKey(today + DAY) && bigHoliday(key) && !holidayOk(entry)) delete schedule[key];
+  }
+  const holidaySkip = new Set(out.people.filter(isControversial).map((p) => p.id));
+
   // Fill in new dates, from puzzle #1 on.
   for (let t = EPOCH; t <= today + AHEAD * DAY; t += DAY) {
     const key = dateKey(t);
@@ -62,8 +77,11 @@ export function addSchedule(out, previous = null, now = Date.now()) {
     // file, or a build without pageviews) falls back to category tiers.
     const tiers = new Map(out.people.map((p) => [p.id, p.tier]));
     // Only future days: a past day keeps the answer the game already showed.
+    const holiday = t > today && bigHoliday(key);
+    const cats = holiday ? out.categories.filter((c) => !HOLIDAY_SKIP_CATEGORIES.has(c.id)) : out.categories;
+    const skip = holiday ? new Set([...recent, ...holidaySkip]) : recent;
     const picks = t > today && out.people.some((p) => p.tier)
-      ? pickDay(out.categories, (id) => tiers.get(id), key, recent) : [];
+      ? pickDay(cats, (id) => tiers.get(id), key, skip) : [];
     schedule[key] = picks.length === 3
       ? picks.map((x) => ({ category: x.category.id, answer: x.answer, tier: x.tier }))
       : pickCategories(out.categories, key).map((c) => ({

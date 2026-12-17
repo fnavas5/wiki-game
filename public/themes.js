@@ -68,10 +68,10 @@ const byViews = (a, b) => (b.views ?? 0) - (a.views ?? 0);
 // famous for crimes or atrocities (they can still be typed as guesses).
 // Descriptions don't always say so, so some are listed by Wikidata id too
 // (Stalin, Mao, Mussolini, Pinochet, Idi Amin, bin Laden, Escobar…).
-const NOT_CELEBRATED = new Set([
+export const NOT_CELEBRATED = new Set([
   'Q1317', 'Q48231', 'Q23559', 'Q855', 'Q5816', 'Q187447', 'Q368', 'Q76361', 'Q5721', 'Q12967', 'Q181182', 'Q18637166', 'Q123867', 'Q150552', 'Q5556756', 'Q76433', 'Q132899', 'Q1316', 'Q56226', 'Q10665', 'Q216936', 'Q1463', 'Q118725', 'Q34448', 'Q5947347',
 ]);
-const DARK = /\b(convicted|criminal|offender|murderer|killer|terrorist|fraudster|mobster|gangster|dictator|nazi|hitler|ss officer|war crimes?|trafficker|autocratic|supreme leader)\b/i;
+export const DARK = /\b(convicted|criminal|offender|murderer|killer|terrorist|fraudster|mobster|gangster|dictator|nazi|hitler|ss officer|war crimes?|trafficker|autocratic|supreme leader)\b/i;
 
 // The holiday version of the bonus round, or null on other days.
 export function holidayCategory(data, key) {
