@@ -1234,8 +1234,10 @@ document.addEventListener('scroll', (e) => { if (tip && e.target !== document &&
 // Kept small on purpose: a long list let players browse candidates after one letter.
 const MAX_SUGGESTIONS = 3;
 function normalize(s) {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\./g, '').toLowerCase();
 }
+// "J. K. Rowling" can also be typed "jk rowling".
+const joinInitials = (n) => n.replace(/\b([a-z]) (?=[a-z]\b)/g, '$1');
 // Edit distance between two short strings, counting a missing, extra or
 // wrong letter, or two swapped letters, as one typo ("wiliams", "hnaks").
 function editDistance(a, b) {
@@ -1254,7 +1256,8 @@ function editDistance(a, b) {
 // for long words), counting a half-typed word against the start of the name's.
 function nearWord(w, x) {
   if (x.startsWith(w)) return true;
-  if (w.length < 4) return false;
+  // Three-letter words ("jon" for John) only count if the first letter is right.
+  if (w.length < 3 || (w.length === 3 && w[0] !== x[0])) return false;
   const k = w.length >= 8 ? 2 : 1;
   return [x, x.slice(0, w.length), x.slice(0, w.length + 1)].some((y) => editDistance(w, y) <= k);
 }
@@ -1281,13 +1284,13 @@ function setupSearch() {
     if (!q) return close();
     const words = q.split(/\s+/);
     // The shown name or the Wikidata label (see init) may match.
-    const named = pool.map((p) => ({ p, n: normalize(p.name), alt: normalize(p.label ?? '') }));
+    const named = pool.map((p) => { const n = normalize(p.name); return { p, n, alt: normalize(p.label ?? ''), ini: joinInitials(n) }; });
     const fresh = named.filter(({ p }) => !day.guesses.includes(p.id));
     const rank = (list) => list
       .sort((a, b) => (b.n.startsWith(q) - a.n.startsWith(q)) || a.n.localeCompare(b.n))
       .slice(0, MAX_SUGGESTIONS)
       .map(({ p }) => p);
-    const exact = ({ n, alt }) => words.every((w) => n.includes(w)) || (alt && words.every((w) => alt.includes(w)));
+    const exact = ({ n, alt, ini }) => [n, alt, ini].some((x) => x && words.every((w) => x.includes(w)));
     items = rank(fresh.filter(exact));
     // Nothing matches exactly: offer names one typo away ("robin wiliams").
     let typo = false;
