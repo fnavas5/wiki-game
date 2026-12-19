@@ -399,6 +399,12 @@ export const CATEGORIES = [
 // "none" leaves someone out of every category (religious founders, whose
 // facts are disputed and who some players would find it offensive to guess).
 export const CATEGORY_FIXES = {
+  // Descriptions with typos or vandalism that miss every category's words
+  // (they fell through to Figures in history). See issue on the catch-all.
+  Q130531: "artists", // Hieronymus Bosch ("painters in art")
+  Q167828: "football", // Lev Yashin ("Player for U.S.S.R")
+  Q207431: "football", // Louis van Gaal ("footbal player")
+  Q323076: "directors", // Shawn Levy ("fimmaker")
   Q317521: "business", // Elon Musk (Wikidata also lists politician)
   Q5284: "business", // Bill Gates
   Q312556: "business", // Jeff Bezos
