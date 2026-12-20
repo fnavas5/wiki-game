@@ -233,7 +233,7 @@ function columns() {
   const sports = SPORTS.has(category.id.replace(/^bonus-/, '')) && answer.height;
   return [...BASE_COLUMNS, ...(sports ? ['height'] : []), 'awards', 'languages'];
 }
-const COLUMN_HEADS = { born: 'Born', gender: 'Gender', country: 'Citizenship', occupation: 'Occupation', status: 'Status', height: 'Height', awards: 'Awards', languages: 'Languages' };
+const COLUMN_HEADS = { born: 'Born', gender: 'Gender', country: 'Citizenship', occupation: 'Occupation', status: 'Status', height: 'Height', awards: 'Awards', languages: 'Wiki languages' };
 const COLUMN_TITLES = {
   height: 'Height in cm. ↑ the answer is taller, ↓ shorter',
   awards: 'Number of awards listed on Wikidata. ↑ the answer has more, ↓ fewer',
