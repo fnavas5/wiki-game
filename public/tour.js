@@ -38,7 +38,7 @@ const STEPS = [
     body: `<div class="tour-tiles">${tile('close', '1879 →')}${tile('miss', '45 ↑')}</div>
            <ul class="tour-list">
              <li>Years: <b>←</b> the answer is earlier, <b>→</b> later.</li>
-             <li>Languages (how many Wikipedias have an article) and awards: <b>↑</b> the answer has more, <b>↓</b> fewer.</li>
+             <li>Wiki languages (how many Wikipedias have an article) and awards: <b>↑</b> the answer has more, <b>↓</b> fewer.</li>
              <li>Height (sports only): <b>↑</b> the answer is taller, <b>↓</b> shorter.</li>
              <li>A <span class="more-mark">+1</span> badge means there's more: tap and hold the tile.</li>
            </ul>`,
