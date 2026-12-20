@@ -1316,7 +1316,7 @@ function setupSearch() {
     menu.replaceChildren(
       ...(items.length
         ? [typo ? el('li', { class: 'search__item search__item--empty', role: 'presentation' }, 'Did you mean…') : null, ...items.map(row)].filter(Boolean)
-        : [el('li', { class: 'search__item search__item--empty' }, already ? `You already guessed ${already.name}` : (category.alsoGuessable?.length ? 'No one called that in the game' : `No one called that among ${poolName(category)}`))]),
+        : [el('li', { class: 'search__item search__item--empty' }, already ? `You already guessed ${already.name}` : (category.born ? 'No one called that in the game' : `No one called that among ${poolName(category)}`))]),
     );
     menu.hidden = false;
     input.setAttribute('aria-expanded', 'true');
