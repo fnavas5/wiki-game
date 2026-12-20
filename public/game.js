@@ -482,7 +482,7 @@ function startCategory(categoryId, isNew) {
   $('#play-lead').replaceChildren(
     key === TODAY ? 'Today\'s mystery person is one of the ' : 'This day\'s mystery person is one of the ',
     // Holiday and birthday themes are written ready to show ("Irish people…").
-    el('b', {}, category.holiday || category.born ? category.themeOf : (category.themeOf ?? category.name).toLowerCase()),
+    el('b', {}, poolName(category)),
     '. ',
     el('span', { class: `tier tier--${category.tier}` }, `${cap(category.tier)} · ×${category.multiplier}`),
     ` Use the search box at the top to make up to ${maxGuesses} guesses.`,
@@ -1230,6 +1230,13 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTip()
 window.addEventListener('resize', closeTip);
 document.addEventListener('scroll', (e) => { if (tip && e.target !== document && e.target.contains?.(tip.cell)) closeTip(); }, true);
 
+// Who a category's mystery person is drawn from, ready to go in a sentence:
+// "writers and poets", "people in the news last week". Holiday and birthday
+// themes are written ready to show ("Irish people…").
+function poolName(category) {
+  return category.holiday || category.born ? category.themeOf : (category.themeOf ?? category.name).toLowerCase();
+}
+
 // ---- Search (typeahead) ------------------------------------------------------
 // Kept small on purpose: a long list let players browse candidates after one letter.
 const MAX_SUGGESTIONS = 3;
@@ -1309,7 +1316,7 @@ function setupSearch() {
     menu.replaceChildren(
       ...(items.length
         ? [typo ? el('li', { class: 'search__item search__item--empty', role: 'presentation' }, 'Did you mean…') : null, ...items.map(row)].filter(Boolean)
-        : [el('li', { class: 'search__item search__item--empty' }, already ? `You already guessed ${already.name}` : `No one called that in ${category.name.toLowerCase()}`)]),
+        : [el('li', { class: 'search__item search__item--empty' }, already ? `You already guessed ${already.name}` : (category.born ? 'No one called that in the game' : `No one called that among ${poolName(category)}`))]),
     );
     menu.hidden = false;
     input.setAttribute('aria-expanded', 'true');
