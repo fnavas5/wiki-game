@@ -114,14 +114,30 @@ const qid = (uri) => uri.slice(uri.lastIndexOf("/") + 1);
 
 // Step 1: candidates, one occupation at a time (small queries stay fast).
 // Returns [qid, number of language editions] pairs.
-async function candidates(occupationQid, minSitelinks = MIN_SITELINKS) {
-  const rows = await sparql(`
+// A big answer (actors: ~9,500 rows, 2.4 MB) can keep getting cut off on the
+// way back. Then the query is split by number of language editions, so each
+// part sends back less (weekly refresh of 20 Dec 2026 failed this way).
+async function candidates(occupationQid, minSitelinks = MIN_SITELINKS, maxSitelinks = Infinity, depth = 0) {
+  const below = maxSitelinks === Infinity ? "" : ` && ?sl < ${maxSitelinks}`;
+  let rows;
+  try {
+    rows = await sparql(`
     SELECT ?p ?sl WHERE {
       ?p wdt:P106 wd:${occupationQid};
          wdt:P31 wd:Q5;
          wikibase:sitelinks ?sl .
-      FILTER(?sl >= ${minSitelinks})
-    }`);
+      FILTER(?sl >= ${minSitelinks}${below})
+    }`, 1, depth < 3 ? 2 : 4);
+  } catch (err) {
+    if (!err.cutOff || depth >= 3) throw err;
+    const mid = maxSitelinks === Infinity ? minSitelinks * 2 : Math.floor((minSitelinks + maxSitelinks) / 2);
+    if (mid <= minSitelinks || mid >= maxSitelinks) throw err;
+    console.warn(`  Splitting ${occupationQid} at ${mid} language editions…`);
+    return [
+      ...(await candidates(occupationQid, minSitelinks, mid, depth + 1)),
+      ...(await candidates(occupationQid, mid, maxSitelinks, depth + 1)),
+    ];
+  }
   return rows.map((r) => [qid(r.p.value), Number(r.sl.value)]);
 }
 

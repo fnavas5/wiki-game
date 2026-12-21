@@ -5,7 +5,10 @@ const USER_AGENT =
 const SPARQL = "https://query.wikidata.org/sparql";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function sparql(query, attempt = 1) {
+// tries: how many times to ask before giving up. A long answer that keeps
+// getting cut off throws an error with cutOff set, so the caller can split
+// the query into smaller ones.
+export async function sparql(query, attempt = 1, tries = 4) {
   let res;
   try {
     res = await fetch(SPARQL, {
@@ -21,7 +24,7 @@ export async function sparql(query, attempt = 1) {
     if (attempt < 4) {
       console.warn(`  Wikidata connection dropped (${err.message}), retrying…`);
       await sleep(5000 * attempt);
-      return sparql(query, attempt + 1);
+      return sparql(query, attempt + 1, tries);
     }
     throw err;
   }
@@ -33,7 +36,7 @@ export async function sparql(query, attempt = 1) {
         `  Wikidata said ${res.status}, retrying in ${wait / 1000}s`,
       );
       await sleep(wait);
-      return sparql(query, attempt + 1);
+      return sparql(query, attempt + 1, tries);
     }
     throw new Error(`Wikidata query failed: ${res.status} ${await res.text()}`);
   }
@@ -42,11 +45,12 @@ export async function sparql(query, attempt = 1) {
     return json.results.bindings;
   } catch (err) {
     // Wikidata sometimes cuts off a long answer midway; ask again.
-    if (attempt < 4) {
+    if (attempt < tries) {
       console.warn(`  Wikidata answer was cut off (${err.message}), retrying…`);
       await sleep(5000 * attempt);
-      return sparql(query, attempt + 1);
+      return sparql(query, attempt + 1, tries);
     }
+    err.cutOff = true;
     throw err;
   }
 }
