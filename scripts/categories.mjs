@@ -405,6 +405,8 @@ export const CATEGORY_FIXES = {
   Q167828: "football", // Lev Yashin ("Player for U.S.S.R")
   Q207431: "football", // Louis van Gaal ("footbal player")
   Q323076: "directors", // Shawn Levy ("fimmaker")
+  Q187447: "figures", // Pablo Escobar (a drug lord, not a world leader)
+  Q40224: "scientists", // Carl Benz ("engine designer and manufacturer")
   Q317521: "business", // Elon Musk (Wikidata also lists politician)
   Q5284: "business", // Bill Gates
   Q312556: "business", // Jeff Bezos
