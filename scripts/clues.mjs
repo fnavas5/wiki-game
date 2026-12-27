@@ -66,11 +66,11 @@ export const KINDS = {
     skip: /^independent/i,
   },
   founded: {
-    label: "A company they founded",
+    label: "Something they founded",
     where: `?v wdt:P112 ?p .`,
   },
   employer: {
-    label: "A company they worked for",
+    label: "Somewhere they worked",
     where: `?p wdt:P108 ?v .`,
   },
   work: {
