@@ -556,6 +556,14 @@ export function keepRetiredCategories(out, previous) {
 const RETIRED_GUESSES_FROM = {
   screen: ["movies", "tv", "directors", "comedy"],
 };
+// Live categories that overlap: Albert Camus and Jean-Paul Sartre are
+// "Philosophers and thinkers" answers, but a player will try them in
+// "Writers and poets" too (and Voltaire the other way round). Each can be
+// typed in the other; they are never the mystery person there.
+const SHARED_GUESSES_FROM = {
+  writers: ["thinkers"],
+  thinkers: ["writers"],
+};
 export function widenRetiredGuesses(out) {
   const byId = new Map(out.categories.map((c) => [c.id, c]));
   for (const [id, from] of Object.entries(RETIRED_GUESSES_FROM)) {
@@ -565,6 +573,13 @@ export function widenRetiredGuesses(out) {
     const extra = new Set(
       from.flatMap((f) => [...(byId.get(f)?.people ?? []), ...(byId.get(f)?.alsoGuessable ?? [])]),
     );
+    c.alsoGuessable = [...extra].filter((p) => !own.has(p));
+  }
+  for (const [id, from] of Object.entries(SHARED_GUESSES_FROM)) {
+    const c = byId.get(id);
+    if (!c || c.retired) continue;
+    const own = new Set(c.people);
+    const extra = new Set([...(c.alsoGuessable ?? []), ...from.flatMap((f) => byId.get(f)?.people ?? [])]);
     c.alsoGuessable = [...extra].filter((p) => !own.has(p));
   }
   return out;
