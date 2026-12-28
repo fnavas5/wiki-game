@@ -13,6 +13,7 @@ import { readFile } from 'node:fs/promises';
 
 const SITE = (process.env.SITE_URL || 'https://wiki-game-swart.vercel.app').replace(/\/$/, '');
 const MIN_PLAYS = 5; // a puzzle needs this many finished games to be called hardest or easiest
+const POST_BELOW = 0.6; // only offer the "only X% solved it" post when fewer than this share won
 
 async function getJson(url, headers = {}) {
   const res = await fetch(url, { headers: { 'User-Agent': 'daily-people-puzzle-weekly-stats/1.0', ...headers } });
@@ -77,7 +78,7 @@ if (!total) {
       return `${day(p.date)}, ${catName(p.cat)}${ans ? ` (answer: ${ans})` : ''}: ${pct(p.won, p.played)} of ${num(p.played)} players got it`
         + `${p.won ? `, in ${(p.wonGuesses / p.won).toFixed(1)} guesses on average` : ''}; ${num(p.quit)} quit.`;
     };
-    out.push(`**Hardest puzzle:** ${describe(hardest)}`);
+    out.push(`**${ranked.length > 1 ? 'Hardest puzzle' : `Only puzzle with ${MIN_PLAYS}+ games`}:** ${describe(hardest)}`);
     if (easiest) out.push(`**Easiest puzzle:** ${describe(easiest)}`);
     out.push('');
   } else if (puzzles.length) {
@@ -92,8 +93,8 @@ if (!total) {
   out.push(`- Winners needed ${won.median ?? '–'} guesses (median).`);
   if (quit.total) {
     const zero = quit.rows.find(([v]) => v === 0)?.[1] ?? 0;
-    const top = [...quit.rows].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, n]) => `${v} guesses (${num(n)})`).join(', ');
-    out.push(`- ${num(quit.total)} games were quit (${pct(quit.total, total)} of all). Most often after: ${top}.`);
+    const top = [...quit.rows].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([v, n]) => `${v} ${v === 1 ? 'guess' : 'guesses'} (${num(n)})`).join(', ');
+    out.push(`- ${num(quit.total)} ${quit.total === 1 ? "game was" : "games were"} quit (${pct(quit.total, total)} of all). Most often after: ${top}.`);
     if (zero) out.push(`- ${num(zero)} quit before making a single guess.`);
     if (+g['quit:idle']) out.push(`- ${num(g['quit:idle'])} quit from the "Is this one too hard?" prompt.`);
   } else {
@@ -103,7 +104,8 @@ if (!total) {
   if (lost) out.push(`- ${num(lost)} games ran out of guesses.`);
   out.push('');
 
-  if (hardest) {
+  // "Only 100% solved it" makes no sense: skip the post when no puzzle was really hard.
+  if (hardest && ranked.length > 1 && hardest.rate < POST_BELOW) {
     const link = `${SITE}/?day=${hardest.date}`;
     out.push('**Ready to post** (no spoiler):', '', '```',
       `This week's hardest Daily people puzzle: only ${pct(hardest.won, hardest.played)} of players solved ${day(hardest.date)}'s "${catName(hardest.cat)}" mystery person. Can you? 🧩 ${link}`,
