@@ -59,6 +59,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
 | `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
+| `scripts/social.mjs` | Drafts the week's Bluesky posts, and sends the approved ones (see "Social posts"). |
 | `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
@@ -275,6 +276,30 @@ week's games, win rates, hardest and easiest puzzle, where players quit, and a
 spoiler-free line ready to post. It closes the previous week's issue. It uses
 the same `SITE_URL` and `REPORTS_KEY` repository secrets as the reports check,
 and never changes code or data.
+
+## Social posts
+
+Nothing is posted to Bluesky until you approve that week.
+
+1. Every Monday, `.github/workflows/social-draft.yml` opens an issue
+   "Social posts: …" with the next seven days' posts (Tuesday to Monday): the
+   day's three categories, plus last week's hardest puzzle if one was really
+   hard. Never the answers.
+2. Edit the text in the boxes if you like, or empty a box to skip that post.
+   Then add the label **approved to post**. Remove the label to stop.
+3. Every day at 14:17 UTC, `.github/workflows/social-post.yml` sends that day's
+   posts and adds a comment with the link. A week without the label posts
+   nothing, and days missed before you approve are skipped, not sent late.
+
+A post is held back, and the run fails, if it is too long or if that day's
+categories changed after the draft was written.
+
+Both jobs do nothing until two repository secrets are saved (**Settings →
+Secrets and variables → Actions**): `BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWORD`
+(an app password made in Bluesky's settings, not your real password).
+
+You can also run "Social posts: send today's" by hand to preview today's approved
+posts, or to post today's puzzle right away without a weekly issue.
 
 ## Putting the puzzle on other sites
 

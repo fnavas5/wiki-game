@@ -1,0 +1,49 @@
+# Every Monday, writes the next seven days' social posts (Tuesday to Monday)
+# and opens them as a GitHub issue for Francisco to check. It posts nothing.
+#
+# Add the label "approved to post" to the issue to let social-post.yml send them.
+# Does nothing until the Bluesky keys are set (see README).
+# Run it by hand: GitHub → Actions → "Social posts: weekly draft" → Run workflow.
+name: "Social posts: weekly draft"
+
+on:
+  schedule:
+    - cron: "23 13 * * 1" # Mondays 13:23 UTC, after the Sunday-night weekly stats
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Write the drafts and open an issue
+        env:
+          HAS_KEYS: ${{ secrets.BLUESKY_APP_PASSWORD != '' }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HAS_KEYS" != "true" ]; then
+            echo "::notice::No Bluesky keys set; skipping."
+            exit 0
+          fi
+          gh issue list --repo "$REPO" --state open --app github-actions --search 'in:title "Weekly stats:"' --limit 1 --json body --jq '.[0].body // ""' > stats.md
+          STATS_BODY_FILE=stats.md node scripts/social.mjs draft > draft.md
+          title="$(head -1 draft.md | sed 's/^## //')"
+          if [ -n "$(gh issue list --repo "$REPO" --state all --app github-actions --search 'in:title "Social posts:"' --json title --jq ".[] | select(.title == \"$title\") | .title")" ]; then
+            echo "::notice::This week's draft already exists."
+            exit 0
+          fi
+          gh label create "approved to post" --repo "$REPO" --color 14866d --description "Francisco approved this week's social posts" 2>/dev/null || true
+          gh issue create --repo "$REPO" --title "$title" --body-file draft.md --assignee "${{ github.repository_owner }}"
+          # Close finished weeks (last week's issue still has today's post to send, so it stays open).
+          for n in $(gh issue list --repo "$REPO" --state open --app github-actions --search "in:title \"Social posts:\" created:<$(date -u -d '8 days ago' +%F)" --json number --jq '.[].number'); do
+            gh issue close "$n" --repo "$REPO" --comment "This week is over."
+          done
