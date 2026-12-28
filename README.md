@@ -290,10 +290,12 @@ and posts to [@peoplepuzzle.bsky.social](https://bsky.app/profile/peoplepuzzle.b
 | --- | --- |
 | 14:17 | Today's three categories, with a link. |
 | 18:17 | One of yesterday's mystery people as a puzzle. The answer is in a reply. |
-| 22:47 | Three famous people born in the same year. The year is in a reply. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. |
+| 22:47 | Three famous people born in the same year. The year is in a reply. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. On holidays and famous round birthdays, a question about that instead. |
 
 The pictures come from `scripts/slides.mjs`, shared with Instagram. "Same year"
-picks its people in `scripts/same-year.mjs`.
+picks its people in `scripts/same-year.mjs`, and special dates come from
+`scripts/calendar.mjs`, which uses the game's own list of holidays. Neither
+changes the game or names a bonus round's answer.
 
 Nobody reviews posts first, so the script checks each one and skips it if it
 names one of today's answers, reveals a puzzle that's still being played, has

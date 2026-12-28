@@ -103,7 +103,7 @@ const plain = (name) => name.replace(/ \(all\)$/, '');
 // "American theoretical physicist". Wikidata descriptions can be vandalised, so
 // one that mentions no job at all is replaced by their main job.
 const ROLE = /\b(actress|actor|emperor|empress|king|queen|monarch|ruler|scientist|physicist|chemist|mathematician|president|prime minister|general|singer|musician|footballer|writer|artist|philosopher)\b/i;
-function aboutLine(p, category) {
+export function aboutLine(p, category) {
   const text = (p.description ?? '').replace(/\s*\([^)]*\)\s*$/, '');
   const words = p.occupations.flatMap((o) => o.split(' ')).filter((w) => w.length > 3).map((w) => w.slice(0, 6));
   const work = job(p, category);
