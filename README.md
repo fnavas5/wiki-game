@@ -186,6 +186,9 @@ puzzle number, category, the day's answer and their guesses, so you can see what
 they saw. No names, emails or IP addresses are stored. Each connection can send
 at most 5 reports an hour.
 
+Players who want a reply can email peoplepuzzle9@gmail.com. The address is in the site footer
+(`public/index.html` and `api/pages.js`), the report box and `public/privacy.html`.
+
 Reports are saved in a free Upstash Redis database that you add from Vercel. You
 do this once, after the site is on Vercel:
 
