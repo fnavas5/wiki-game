@@ -59,7 +59,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
 | `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
-| `scripts/social.mjs` | Drafts the week's Bluesky and X posts, and sends the approved ones (see "Social posts"). |
+| `scripts/social.mjs` | Drafts the week's Bluesky posts, and sends the approved ones (see "Social posts"). |
 | `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
@@ -279,7 +279,7 @@ and never changes code or data.
 
 ## Social posts
 
-Nothing is posted to Bluesky or X until you approve that week.
+Nothing is posted to Bluesky until you approve that week.
 
 1. Every Monday, `.github/workflows/social-draft.yml` opens an issue
    "Social posts: …" with the next seven days' posts (Tuesday to Monday): the
@@ -294,14 +294,9 @@ Nothing is posted to Bluesky or X until you approve that week.
 A post is held back, and the run fails, if it is too long or if that day's
 categories changed after the draft was written.
 
-Both jobs do nothing until the accounts' keys are saved as repository secrets
-(**Settings → Secrets and variables → Actions**). You can set up just one account:
-
-- Bluesky: `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD` (an app password made in
-  Bluesky's settings, not your real password).
-- X: `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN` and `X_ACCESS_SECRET`, from an
-  app with "Read and write" permission in X's developer console. X charges per
-  post, and much more for posts with a link, so daily X posts have no link.
+Both jobs do nothing until two repository secrets are saved (**Settings →
+Secrets and variables → Actions**): `BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWORD`
+(an app password made in Bluesky's settings, not your real password).
 
 To preview today's posts without sending them, run "Social posts: send today's"
 by hand with "dry run" ticked.

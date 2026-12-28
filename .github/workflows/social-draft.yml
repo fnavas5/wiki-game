@@ -2,7 +2,7 @@
 # and opens them as a GitHub issue for Francisco to check. It posts nothing.
 #
 # Add the label "approved to post" to the issue to let social-post.yml send them.
-# Does nothing until at least one account's keys are set (see README).
+# Does nothing until the Bluesky keys are set (see README).
 # Run it by hand: GitHub → Actions → "Social posts: weekly draft" → Run workflow.
 name: "Social posts: weekly draft"
 
@@ -26,12 +26,12 @@ jobs:
           node-version: 20
       - name: Write the drafts and open an issue
         env:
-          HAS_KEYS: ${{ secrets.BLUESKY_APP_PASSWORD != '' || secrets.X_ACCESS_SECRET != '' }}
+          HAS_KEYS: ${{ secrets.BLUESKY_APP_PASSWORD != '' }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           if [ "$HAS_KEYS" != "true" ]; then
-            echo "::notice::No Bluesky or X keys set; skipping."
+            echo "::notice::No Bluesky keys set; skipping."
             exit 0
           fi
           gh issue list --repo "$REPO" --state open --app github-actions --search 'in:title "Weekly stats:"' --limit 1 --json body --jq '.[0].body // ""' > stats.md

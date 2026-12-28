@@ -1,9 +1,8 @@
-# Once a day, sends that day's posts to Bluesky and X, but only from a weekly
+# Once a day, sends that day's posts to Bluesky, but only from a weekly
 # issue that Francisco has labelled "approved to post". No label, no post.
 #
-# Repository secrets (an account without its keys is skipped):
+# Repository secrets (nothing is posted until both are set):
 #   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD
-#   X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET
 #
 # Run by hand with "dry run" ticked to see today's posts without sending them.
 name: "Social posts: send today's"
@@ -42,8 +41,4 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
           BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
           BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
-          X_API_KEY: ${{ secrets.X_API_KEY }}
-          X_API_SECRET: ${{ secrets.X_API_SECRET }}
-          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
-          X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
         run: node scripts/social.mjs post $DRY_RUN
