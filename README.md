@@ -59,6 +59,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
 | `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
+| `scripts/instagram.mjs`, `scripts/slides.mjs`, `scripts/slide-words.mjs` | The daily Instagram post: sends it, draws its pictures, and picks the words (see "Instagram"). |
 | `scripts/social.mjs` | Drafts the week's Bluesky posts, and sends the approved ones (see "Social posts"). |
 | `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
@@ -303,6 +304,33 @@ Secrets and variables → Actions**): `BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWOR
 
 You can also run "Social posts: send today's" by hand to preview today's approved
 posts, or to post today's puzzle right away without a weekly issue.
+
+## Instagram
+
+Once a day at 15:23 UTC, `.github/workflows/instagram-post.yml` posts three
+pictures to @dailypeoplepuzzle: one of yesterday's mystery people as a puzzle
+(a game board or their clues), who it was, and today's three categories with
+the decade each person was born in. Nobody approves each post. Instead, a post
+is held back, and the run fails so GitHub emails you, if:
+
+- yesterday isn't over everywhere yet (noon UTC), or the post would name one of
+  today's answers;
+- the facts disagree with each other, such as a death year before the birth year;
+- Buffer has no @dailypeoplepuzzle connected, or Instagram refuses the post.
+
+Portraits are used only for people who have died, and only if Wikimedia Commons
+marks the picture as public domain. Otherwise the slide shows just the name.
+Porn actors, children and people known for crimes are never shown or named.
+
+- **Key:** posts go through [Buffer](https://buffer.com), because Meta's own
+  route needs a Facebook login. The repository secret `BUFFER_API_KEY` is a key
+  from Buffer → Settings → API that can read the account, read and write posts,
+  and read and write assets. Until it is set, nothing is posted.
+- **If Buffer loses the connection**, the run says so: reconnect Instagram on
+  Buffer's Channels page.
+- **Preview or post by hand:** Actions → "Instagram: daily post" → Run workflow.
+  It never posts the same day twice.
+- **Stop:** Actions → "Instagram: daily post" → ⋯ → Disable workflow.
 
 ## Putting the puzzle on other sites
 
