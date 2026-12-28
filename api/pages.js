@@ -128,7 +128,7 @@ ${body}
       <li><a href="/">Play today's puzzle</a></li>
       <li><a href="/puzzles">Past puzzles and answers</a></li>
       <li><a href="/privacy">Privacy</a></li>
-      <li>Contact: <a href="mailto:peoplepuzzle9@gmail.com">peoplepuzzle9@gmail.com</a></li>
+      <li>Contact: <a href="mailto:puzzlepeople9@gmail.com">puzzlepeople9@gmail.com</a></li>
     </ul>
     <p>Built with data from <a href="https://www.wikidata.org/">Wikidata</a> (CC0) and Wikipedia page views.</p>
     <p>This is an independent game and is not affiliated with or endorsed by the Wikimedia Foundation.</p>
