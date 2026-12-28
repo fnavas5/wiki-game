@@ -1,7 +1,7 @@
 // The daily Instagram post, sent once a day by .github/workflows/instagram-post.yml.
 //
 //   node scripts/instagram.mjs            post today's, unless it's already up
-//   node scripts/instagram.mjs --dry-run  only draw it, into preview/
+//   node scripts/instagram.mjs --dry-run  draw it into preview/ and check the Buffer key, without posting
 //
 // Francisco said posts can go out without his approval (28 December 2026), so the
 // checks are done here instead: slide-words.mjs holds a post back if it would
@@ -24,7 +24,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const base64 = (s) => Buffer.from(s).toString('base64');
 
 // Returns the post's link, or null if that day's post is already up or on its way.
-export async function publish({ day, number, caption, slides, key, wait = sleep }) {
+// With `check`, stops before posting and says what it found. The pictures it
+// uploaded are deleted by Buffer after a week, because no post uses them.
+export async function publish({ day, number, caption, slides, key, check = false, wait = sleep }) {
   const refused = 'Buffer no longer accepts the key. Make a new one and save it as BUFFER_API_KEY (see README)';
   const api = async (query, variables = {}) => {
     const res = await fetch(API, {
@@ -49,15 +51,17 @@ export async function publish({ day, number, caption, slides, key, wait = sleep 
   if (!channel) throw new Error(`Buffer has no Instagram account named @${ACCOUNT}. Connect it on Buffer's Channels page`);
   if (channel.isDisconnected) throw new Error('Buffer has lost its connection to Instagram. Reconnect it on Buffer\'s Channels page');
 
-  // 2. Never the same day twice
+  // 2. Never the same day twice. Buffer lists nothing if asked for several
+  // statuses at once, so ask for every post and skip the failed ones and drafts here.
   const { posts } = await api(`query ($input: PostsInput!) { posts(first: 20, input: $input) { edges { node { text status } } } }`, {
     input: {
       organizationId,
-      filter: { channelIds: [channel.id], status: ['sent', 'sending', 'scheduled', 'needs_approval'] },
+      filter: { channelIds: [channel.id] },
       sort: [{ field: 'createdAt', direction: 'desc' }],
     },
   });
-  if (posts.edges?.some(({ node }) => node.text?.includes(`(puzzle #${number})`))) return null;
+  const already = !!posts.edges?.some(({ node }) => !['error', 'draft'].includes(node.status) && node.text?.includes(`(puzzle #${number})`));
+  if (already && !check) return null;
 
   // 3. The pictures
   const assets = [];
@@ -87,6 +91,8 @@ export async function publish({ day, number, caption, slides, key, wait = sleep 
     }
     assets.push({ image: { id: asset.id, metadata: { altText: alt } } });
   }
+
+  if (check) return { already };
 
   // 4. Post. Several pictures in one Instagram "post" make a carousel.
   const { createPost } = await api(`mutation ($input: CreatePostInput!) { createPost(input: $input) {
@@ -123,7 +129,10 @@ async function main() {
   if (dryRun) {
     await mkdir('preview', { recursive: true });
     for (const [i, { jpeg }] of slides.entries()) await writeFile(`preview/${day}-${i + 1}.jpg`, jpeg);
-    return console.log(`Would post ${slides.length} pictures (saved in preview/) with:\n\n${caption}`);
+    console.log(`Would post ${slides.length} pictures (saved in preview/) with:\n\n${caption}\n`);
+    if (!key) return console.log('::notice::The secret BUFFER_API_KEY is not set, so Buffer was not checked.');
+    const { already } = await publish({ day, number: post.number, caption, slides, key, check: true });
+    return console.log(`Buffer: the key works, @${ACCOUNT} is connected and the pictures upload. Today's post is ${already ? 'already up' : 'not up yet'}.`);
   }
   const link = await publish({ day, number: post.number, caption, slides, key });
   console.log(link ? `Posted: ${link}` : 'Today\'s post is already up.');
