@@ -329,10 +329,12 @@ Porn actors, children and people known for crimes are never shown or named.
   route needs a Facebook login. The repository secret `BUFFER_API_KEY` is a key
   from Buffer → Settings → API that can read the account, read and write posts,
   and read and write assets. Until it is set, nothing is posted.
+  Keys expire (a year at most): make a new one and save it under the same name.
 - **If Buffer loses the connection**, the run says so: reconnect Instagram on
   Buffer's Channels page.
 - **Preview or post by hand:** Actions → "Instagram: daily post" → Run workflow.
-  It never posts the same day twice.
+  Preview draws the post and checks the key without posting. It never posts the
+  same day twice.
 - **Stop:** Actions → "Instagram: daily post" → ⋯ → Disable workflow.
 
 ## Putting the puzzle on other sites
