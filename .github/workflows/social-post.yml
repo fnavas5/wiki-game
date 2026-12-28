@@ -4,7 +4,8 @@
 # Repository secrets (nothing is posted until both are set):
 #   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD
 #
-# Run by hand with "dry run" ticked to see today's posts without sending them.
+# Run by hand to preview today's approved posts, send them, or post today's
+# puzzle right away without a weekly issue. The schedule never does the last one.
 name: "Social posts: send today's"
 
 on:
@@ -12,10 +13,13 @@ on:
     - cron: "17 14 * * *" # 14:17 UTC (9:17 AM Eastern in winter)
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: Only show what would be posted
-        type: boolean
-        default: true
+      action:
+        description: What to do
+        type: choice
+        options:
+          - Preview today's approved posts
+          - Send today's approved posts
+          - Post today's puzzle now, without a weekly issue
 
 permissions:
   contents: read
@@ -38,7 +42,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          ACTION: ${{ inputs.action }}
           BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
           BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
-        run: node scripts/social.mjs post $DRY_RUN
+        run: |
+          case "$ACTION" in
+            Preview*) node scripts/social.mjs post --dry-run ;;
+            Post*) node scripts/social.mjs now ;;
+            *) node scripts/social.mjs post ;;
+          esac

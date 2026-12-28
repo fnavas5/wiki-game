@@ -298,8 +298,8 @@ Both jobs do nothing until two repository secrets are saved (**Settings →
 Secrets and variables → Actions**): `BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWORD`
 (an app password made in Bluesky's settings, not your real password).
 
-To preview today's posts without sending them, run "Social posts: send today's"
-by hand with "dry run" ticked.
+You can also run "Social posts: send today's" by hand to preview today's approved
+posts, or to post today's puzzle right away without a weekly issue.
 
 ## Putting the puzzle on other sites
 

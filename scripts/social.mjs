@@ -3,6 +3,8 @@
 //   node scripts/social.mjs draft          print the review issue for the coming week
 //   node scripts/social.mjs post           post what's approved for today
 //   node scripts/social.mjs post --dry-run same, but only print what would go out
+//   node scripts/social.mjs now            post today's puzzle right away, without a weekly
+//                                          issue (only ever started by hand)
 //
 // How it fits together (.github/workflows/social-*.yml):
 //   1. Every Monday the draft job opens an issue with the next seven days' posts.
@@ -47,6 +49,8 @@ export function dailyText(data, key) {
   return `${OPENERS[n % OPENERS.length](n)}\n\n${lines.join('\n')}`;
 }
 
+const dailyPost = (data, key) => `${dailyText(data, key)}\n\n${SITE}/?day=${key}`;
+
 const section = (key, text, cats = '') => `<!-- post day=${key} cats=${cats} -->\n\`\`\`\n${text}\n\`\`\`\n`;
 
 export function draftIssue(data, start, statsBody = '') {
@@ -59,7 +63,7 @@ export function draftIssue(data, start, statsBody = '') {
   for (let i = 0; i < 7; i++) {
     const key = addDays(start, i);
     out.push(`### ${dayName(key)}`, '');
-    out.push(section(key, `${dailyText(data, key)}\n\n${SITE}/?day=${key}`, fingerprint(data, key)));
+    out.push(section(key, dailyPost(data, key), fingerprint(data, key)));
     if (i === 0 && hardest) out.push('Hardest puzzle of last week:', '', section(key, hardest));
   }
   return out.join('\n');
@@ -113,7 +117,7 @@ async function blueskyPost(text, env) {
   const json = { 'Content-Type': 'application/json' };
   const session = await call(`${api}/com.atproto.server.createSession`, {
     method: 'POST', headers: json,
-    body: JSON.stringify({ identifier: env.BLUESKY_HANDLE.replace(/^@/, ''), password: env.BLUESKY_APP_PASSWORD }),
+    body: JSON.stringify({ identifier: env.BLUESKY_HANDLE.trim().replace(/^@/, ''), password: env.BLUESKY_APP_PASSWORD.trim() }),
   });
   const auth = { Authorization: `Bearer ${session.accessJwt}` };
   await labelAsBot(api, session, { ...auth, ...json }).catch((e) => console.log(`Bot label not added: ${e.message}`));
@@ -183,6 +187,17 @@ export async function postToday({ today, data, gh, env, dryRun = false, send = b
   return failed;
 }
 
+// Today's puzzle, once: does nothing if the account already posted today's link.
+export async function postNow({ today, data, env, send = blueskyPost, log = console.log }) {
+  const missing = KEYS.filter((k) => !env[k]);
+  if (missing.length) { log(`::error::Not posted: the secret ${missing.join(' and ')} is missing`); return 1; }
+  const actor = env.BLUESKY_HANDLE.trim().replace(/^@/, '');
+  const { feed } = await call(`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?limit=30&actor=${encodeURIComponent(actor)}`);
+  if (feed.some((f) => f.post.record.text?.includes(`?day=${today}`))) { log("Today's puzzle is already posted."); return 0; }
+  log(`Posted: ${await send(dailyPost(data, today), env)}`);
+  return 0;
+}
+
 // ---- Command line ---------------------------------------------------------------
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -199,8 +214,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       body: body && JSON.stringify(body),
     });
     process.exitCode = (await postToday({ today, data, gh, env: process.env, dryRun: flag === '--dry-run' })) ? 1 : 0;
+  } else if (command === 'now') {
+    process.exitCode = await postNow({ today, data, env: process.env });
   } else {
-    console.error('Usage: node scripts/social.mjs draft | post [--dry-run]');
+    console.error('Usage: node scripts/social.mjs draft | post [--dry-run] | now');
     process.exitCode = 1;
   }
 }
