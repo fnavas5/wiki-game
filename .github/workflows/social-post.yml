@@ -1,29 +1,34 @@
-# Once a day, sends that day's posts to Bluesky, but only from a weekly
-# issue that Francisco has labelled "approved to post". No label, no post.
+# Posts to Bluesky (@peoplepuzzle.bsky.social) up to three times a day: today's
+# categories, yesterday's person as a puzzle, and a "same year" question.
+# Francisco approved posting without a review on 2026-12-28; scripts/social.mjs
+# checks each post and skips any that isn't safe.
 #
-# Repository secrets (nothing is posted until both are set):
-#   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD
+# Repository secrets: BLUESKY_HANDLE, BLUESKY_APP_PASSWORD (an app password).
+# To stop posting: GitHub → Actions → "Bluesky: daily posts" → ⋯ → Disable workflow.
 #
-# Run by hand to preview today's approved posts, send them, or post today's
-# puzzle right away without a weekly issue. The schedule never does the last one.
-name: "Social posts: send today's"
+# The midday post must run after noon UTC, when yesterday is over everywhere on
+# Earth. It never changes code or data.
+name: "Bluesky: daily posts"
 
 on:
   schedule:
-    - cron: "17 14 * * *" # 14:17 UTC (9:17 AM Eastern in winter)
+    - cron: "17 14 * * *" # morning: 9:17 AM Eastern in winter
+    - cron: "17 18 * * *" # midday: 1:17 PM Eastern in winter
+    - cron: "47 22 * * *" # evening: 5:47 PM Eastern in winter
   workflow_dispatch:
     inputs:
-      action:
-        description: What to do
+      slot:
+        description: Which post
         type: choice
-        options:
-          - Preview today's approved posts
-          - Send today's approved posts
-          - Post today's puzzle now, without a weekly issue
+        options: [morning, midday, evening]
+      send:
+        description: Really post it (unticked only shows it)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  issues: write
+  issues: read # last week's hardest puzzle comes from the weekly stats issue
 
 concurrency:
   group: social-post
@@ -32,22 +37,31 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Send today's approved posts
+      - run: npm ci
+      - name: Post
         env:
+          EVENT: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          SLOT: ${{ inputs.slot }}
+          SEND: ${{ inputs.send }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          ACTION: ${{ inputs.action }}
           BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
           BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
         run: |
-          case "$ACTION" in
-            Preview*) node scripts/social.mjs post --dry-run ;;
-            Post*) node scripts/social.mjs now ;;
-            *) node scripts/social.mjs post ;;
+          case "$CRON" in
+            "17 14 * * *") SLOT=morning ;;
+            "17 18 * * *") SLOT=midday ;;
+            "47 22 * * *") SLOT=evening ;;
           esac
+          if [ "$EVENT" = schedule ] || [ "$SEND" = true ]; then
+            node scripts/social.mjs "$SLOT"
+          else
+            node scripts/social.mjs "$SLOT" --dry-run
+          fi

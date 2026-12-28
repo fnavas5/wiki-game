@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { ImageResponse } from '@vercel/og';
 import sharp from 'sharp';
 import { addDays, altTexts, captionFor, instagramPost, isDay, postProblem, prepare, SLIDES } from './slide-words.mjs';
+import { sameYear } from './same-year.mjs';
 
 const W = 1080, H = 1350;
 const AGENT = 'daily-people-puzzle/1.0 (https://wiki-game-swart.vercel.app)';
@@ -128,12 +129,44 @@ function todaySlide(p) {
       h({ ...col }, serif(fit(t.name, 66, 690), { whiteSpace: 'nowrap' }, t.name), h({ fontSize: 34, marginTop: 8 }, `${t.tier}. Born in the ${t.born}.`))))));
 }
 
+// "Same year", for Bluesky: the names, then the year (see same-year.mjs).
+function namesSlide(p) {
+  return slide({ background: C.green, color: '#fff' }, 'Answer in the replies',
+    ...p.people.map(({ name }, i) => serif(fit(name, 124), { marginTop: i ? 34 : 0, whiteSpace: 'nowrap' }, name)),
+    h({ fontSize: 50, lineHeight: 1.3, marginTop: 72 }, 'All born in the same year.'),
+    h({ fontSize: 50, lineHeight: 1.3 }, 'Which year?'));
+}
+function yearSlide(p) {
+  return slide({ background: C.green, color: '#fff' }, 'New puzzles every day',
+    serif(440, { lineHeight: 0.9, letterSpacing: -20, marginLeft: -14 }, String(p.year)),
+    h({ ...col, marginTop: 80 }, p.people.map(({ name, date }) => h({ alignItems: 'center', borderTop: '2px solid #ffffff55', padding: '24px 0' },
+      h({ width: 300, fontSize: 38 }, date), serif(fit(name, 68, 612), { whiteSpace: 'nowrap', letterSpacing: 0 }, name)))));
+}
+
+const toJpeg = async (tree) => {
+  const png = Buffer.from(await new ImageResponse(tree, { width: W, height: H, fonts: FONTS }).arrayBuffer());
+  return sharp(png).flatten().jpeg({ quality: 92 }).toBuffer();
+};
+
+// { slides: [{ jpeg, alt }, x2], post } or { problem }
+export async function sameYearSlides(key) {
+  const post = isDay(key) && sameYear(gameData(), key);
+  if (!post) return { problem: 'no three suitable people share a birth year' };
+  const names = post.people.map((p) => p.name);
+  return {
+    post,
+    slides: [
+      { jpeg: await toJpeg(namesSlide(post)), alt: `${names[0]}, ${names[1]} and ${names[2]} were all born in the same year. Which year?` },
+      { jpeg: await toJpeg(yearSlide(post)), alt: `${post.year}. ${post.people.map((p) => `${p.name}, ${p.date}`).join('. ')}.` },
+    ],
+  };
+}
+
 // { jpeg, failed, source } for one slide
 export async function draw(post, n) {
   const { picture, source, failed } = n === 2 ? await portrait(post.person) : {};
   const tree = n === 1 ? (post.cover === 'board' ? boardSlide(post) : cluesSlide(post)) : n === 2 ? revealSlide(post, picture) : todaySlide(post);
-  const png = Buffer.from(await new ImageResponse(tree, { width: W, height: H, fonts: FONTS }).arrayBuffer());
-  return { jpeg: await sharp(png).flatten().jpeg({ quality: 92 }).toBuffer(), failed, source };
+  return { jpeg: await toJpeg(tree), failed, source };
 }
 
 // The post for a day, or why there can't be one.

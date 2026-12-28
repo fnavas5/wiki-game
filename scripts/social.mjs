@@ -1,35 +1,33 @@
-// Social posts for Bluesky. Nothing is posted without Francisco's approval.
+// Bluesky posts for @peoplepuzzle.bsky.social, up to three a day:
 //
-//   node scripts/social.mjs draft          print the review issue for the coming week
-//   node scripts/social.mjs post           post what's approved for today
-//   node scripts/social.mjs post --dry-run same, but only print what would go out
-//   node scripts/social.mjs now            post today's puzzle right away, without a weekly
-//                                          issue (only ever started by hand)
+//   morning   today's three categories, with a link
+//   midday    one of yesterday's mystery people as a puzzle, the answer in a reply
+//   evening   three people born in the same year, the year in a reply. On Mondays,
+//             last week's hardest puzzle instead, if one was really hard
 //
-// How it fits together (.github/workflows/social-*.yml):
-//   1. Every Monday the draft job opens an issue with the next seven days' posts.
-//   2. Francisco edits any text he likes and adds the label "approved to post".
-//   3. Once a day the post job reads that issue and sends that day's posts.
-//      No label, no post.
-// Each sent post is noted in a comment on the issue, so a re-run never sends it twice.
+//   node scripts/social.mjs morning|midday|evening [--dry-run]
+//
+// Run by .github/workflows/social-post.yml. Francisco approved posting without a
+// review on 2026-12-28, so every post is checked here first and skipped if a
+// check fails. Each post has a fixed id for its day and time, so a second run
+// can't post it twice.
 
-import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dailyPuzzle, puzzleNumber } from '../public/daily.js';
+import { addDays, canShow } from './slide-words.mjs';
+import { dailySlides, gameData, sameYearSlides } from './slides.mjs';
 
 const SITE = 'https://wiki-game-swart.vercel.app';
-const LABEL = 'approved to post';
-const BOT = 'github-actions[bot]';
+const API = 'https://bsky.social/xrpc';
 const LIMIT = 300; // characters Bluesky allows
+const HARD = 60; // "only X% solved it" needs fewer than this share of winners
 const URL_RE = /https?:\/\/[^\s]+/g;
+const SLOTS = ['morning', 'midday', 'evening'];
 
-// ---- Drafts ---------------------------------------------------------------------
-
-const dateKey = (d) => d.toISOString().slice(0, 10);
-const addDays = (key, n) => dateKey(new Date(Date.parse(`${key}T00:00:00Z`) + n * 86400000));
-const dayName = (key) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
+// ---- The posts: [{ text, image?, card? }, reply?] or { problem } ----------------------
 
 // The wording rotates by puzzle number so the account doesn't repeat itself.
+const turn = (list, key) => list[puzzleNumber(key) % list.length];
 const OPENERS = [
   (n) => `Puzzle #${n} is up. Three mystery people today:`,
   (n) => `Who are today's mystery people? Puzzle #${n}:`,
@@ -39,49 +37,61 @@ const OPENERS = [
 ];
 const TIER = { easy: '🟢 Easy', medium: '🟡 Medium', hard: '🔴 Hard' };
 
-const categoriesOn = (data, key) => dailyPuzzle(data, key).map(({ category }) => category);
-// Kept in the issue so the post job can tell if a day's categories changed after the draft.
-const fingerprint = (data, key) => categoriesOn(data, key).map((c) => `${c.id}:${c.tier}`).join(',');
-
-export function dailyText(data, key) {
-  const n = puzzleNumber(key);
-  const lines = categoriesOn(data, key).map((c) => `${TIER[c.tier] ?? ''}: ${c.name}`);
-  return `${OPENERS[n % OPENERS.length](n)}\n\n${lines.join('\n')}`;
+export function morning(data, key) {
+  const lines = dailyPuzzle(data, key).map(({ category: c }) => `${TIER[c.tier] ?? ''}: ${c.name}`);
+  const link = `${SITE}/?day=${key}`;
+  return [{ text: `${turn(OPENERS, key)(puzzleNumber(key))}\n\n${lines.join('\n')}\n\n${link}`, card: link }];
 }
 
-const dailyPost = (data, key) => `${dailyText(data, key)}\n\n${SITE}/?day=${key}`;
-
-const section = (key, text, cats = '') => `<!-- post day=${key} cats=${cats} -->\n\`\`\`\n${text}\n\`\`\`\n`;
-
-export function draftIssue(data, start, statsBody = '') {
-  const hardest = statsBody.match(/\*\*Ready to post\*\*[^\n]*\n+```\n([\s\S]*?)\n```/)?.[1];
-  const out = [
-    `## Social posts: ${dayName(start)} to ${dayName(addDays(start, 6))}`, '',
-    `**To approve the week, add the label \`${LABEL}\`.** Without it, nothing is posted.`, '',
-    'You can edit the text inside the boxes first (press ⋯ → Edit at the top of this issue). To skip a post, empty its box. To stop the rest of the week, remove the label.', '',
+export async function midday(key, now) {
+  const { slides, post, problem } = await dailySlides(key, { now });
+  if (problem) return { problem };
+  const ask = post.cover === 'board'
+    ? turn(['Three guesses in. Who was yesterday\'s mystery person?', 'Could you get yesterday\'s mystery person from this board?', 'Yesterday\'s puzzle, three guesses in. What would you type next?'], key)
+    : turn(['Who was yesterday\'s mystery person? Here are the clues.', 'Could you name yesterday\'s mystery person from these clues?', 'Yesterday\'s mystery person, name blacked out. Who is it?'], key);
+  return [
+    { text: `${ask}\n\nCategory: ${post.from}. Answer in the replies.`, image: slides[0] },
+    { text: `It was ${post.person.name}.\n\nToday's three are waiting: ${SITE}`, image: slides[1] },
   ];
-  for (let i = 0; i < 7; i++) {
-    const key = addDays(start, i);
-    out.push(`### ${dayName(key)}`, '');
-    out.push(section(key, dailyPost(data, key), fingerprint(data, key)));
-    if (i === 0 && hardest) out.push('Hardest puzzle of last week:', '', section(key, hardest));
+}
+
+export async function evening(key) {
+  const { slides, post, problem } = await sameYearSlides(key);
+  if (problem) return { problem };
+  const [a, b, c] = post.people.map((p) => p.name);
+  const ask = turn([`${a}, ${b} and ${c} were all born in the same year. Which one?`, `Which year gave us ${a}, ${b} and ${c}?`, `${a}, ${b}, ${c}: one birth year. What's your guess?`], key);
+  return [
+    { text: `${ask}\n\nAnswer in the replies.`, image: slides[0] },
+    { text: `It was ${post.year}.\n\nGuess today's mystery people: ${SITE}`, image: slides[1] },
+  ];
+}
+
+// The line in the weekly stats issue, only if it is recent, about a finished puzzle and really hard.
+export function hardest(issue, key, now) {
+  if (!issue || now - Date.parse(issue.created_at) > 3 * 86400000) return null;
+  const line = issue.body?.match(/only (\d+)% of players solved .+?'s "([^"\n]+)" mystery person\. Can you\? 🧩 \S+\?day=(\d{4}-\d{2}-\d{2})/);
+  if (!line) return null;
+  const [, share, category, day] = line;
+  if (Number(share) >= HARD || day < addDays(key, -9) || !canShow(addDays(day, 1), now)) return null;
+  const link = `${SITE}/?day=${day}`;
+  return [{ text: `Last week's hardest puzzle: only ${share}% of players solved "${category}". Can you?\n\n${link}`, card: link }];
+}
+
+// The last look before anything goes out: null, or why it must not.
+export function postProblem(data, key, posts) {
+  const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const playable = dailyPuzzle(data, key).map((x) => data.byId.get(x.answer)?.name).filter(Boolean);
+  for (const { text, image } of posts) {
+    const size = [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)].length;
+    if (size > LIMIT) return `a text is ${size} characters and Bluesky allows ${LIMIT}`;
+    if (/undefined|null|NaN/.test(text)) return 'a text has a gap in it';
+    if (playable.some((name) => new RegExp(`(^|\\P{L})${escape(name)}($|\\P{L})`, 'iu').test(`${text} ${image?.alt ?? ''}`))) return 'it names one of today\'s answers';
+    if (image && (!image.alt || image.jpeg.length > 950000)) return 'a picture is too big or has no description';
   }
-  return out.join('\n');
+  return null;
 }
 
-// ---- Reading an approved issue --------------------------------------------------
-
-// [{ id, day, cats, text }]
-export function parseIssue(body) {
-  const re = /<!-- post day=(\d{4}-\d{2}-\d{2}) cats=(\S*) -->[^`]*```[^\n]*\n([\s\S]*?)```/g;
-  let extra = 0;
-  return [...body.replace(/\r\n/g, '\n').matchAll(re)].map(([, day, cats, raw]) => (
-    { id: `${day}/${cats ? 'daily' : `extra${++extra}`}`, day, cats, text: raw.trim() }));
-}
-
-export const textLength = (s) => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(s)].length;
-
-// ---- Bluesky --------------------------------------------------------------------
+// ---- Bluesky --------------------------------------------------------------------------
 
 export function linkFacets(text) {
   const bytes = (s) => Buffer.byteLength(s, 'utf8');
@@ -91,133 +101,99 @@ export function linkFacets(text) {
   }));
 }
 
-async function call(url, options = {}) {
-  const res = await fetch(url, options);
-  const body = await res.text();
-  if (!res.ok) throw new Error(`${url.split('?')[0]}: ${res.status} ${body.slice(0, 300)}`);
-  return body ? JSON.parse(body) : {};
+// Bluesky's record ids are a time in microseconds. Built from the day and slot
+// instead of the clock, the same post always gets the same id.
+export function recordId(key, slot, part) {
+  const minutes = SLOTS.indexOf(slot) * 10 + part;
+  let n = (BigInt(Date.parse(`${key}T12:00:00Z`) + minutes * 60000) * 1000n) << 10n;
+  let id = '';
+  for (let i = 0; i < 13; i++) { id = '234567abcdefghijklmnopqrstuvwxyz'[Number(n & 31n)] + id; n >>= 5n; }
+  return id;
 }
 
-// Bluesky asks automated accounts to label themselves as bots on their profile.
-// Adds the label once and leaves the rest of the profile as it is.
-async function labelAsBot(api, session, headers) {
-  const where = `repo=${session.did}&collection=app.bsky.actor.profile&rkey=self`;
-  const { value, cid } = await call(`${api}/com.atproto.repo.getRecord?${where}`, { headers });
-  const values = value.labels?.values ?? [];
-  if (values.some((l) => l.val === 'bot')) return;
-  const record = { ...value, labels: { $type: 'com.atproto.label.defs#selfLabels', values: [...values, { val: 'bot' }] } };
-  await call(`${api}/com.atproto.repo.putRecord`, {
-    method: 'POST', headers,
-    body: JSON.stringify({ repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record, swapRecord: cid }),
+async function call(path, { token, body, type = 'application/json', missing = false } = {}) {
+  const res = await fetch(`${API}/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body !== undefined && { 'Content-Type': type }) },
+    body: body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body),
   });
+  const text = await res.text();
+  if (missing && res.status === 400 && /RecordNotFound|Could not locate record/.test(text)) return null;
+  if (!res.ok) throw new Error(`${path.split('?')[0]}: ${res.status} ${text.slice(0, 300)}`);
+  return JSON.parse(text);
 }
 
-async function blueskyPost(text, env) {
-  const api = 'https://bsky.social/xrpc';
-  const json = { 'Content-Type': 'application/json' };
-  const session = await call(`${api}/com.atproto.server.createSession`, {
-    method: 'POST', headers: json,
-    body: JSON.stringify({ identifier: env.BLUESKY_HANDLE.trim().replace(/^@/, ''), password: env.BLUESKY_APP_PASSWORD.trim() }),
+const upload = async (token, bytes, type) => (await call('com.atproto.repo.uploadBlob', { token, body: bytes, type })).blob;
+
+async function embedFor({ image, card }, token) {
+  if (image) return { $type: 'app.bsky.embed.images', images: [{ image: await upload(token, image.jpeg, 'image/jpeg'), alt: image.alt, aspectRatio: { width: 1080, height: 1350 } }] };
+  const external = { uri: card, title: 'Daily people puzzle', description: 'Guess the mystery person in seven tries.' };
+  try { // the preview picture is a nice extra: post without it if it fails
+    const res = await fetch(`${SITE}/api/og${new URL(card).search}`);
+    if (!res.ok) throw new Error(`picture ${res.status}`);
+    external.thumb = await upload(token, Buffer.from(await res.arrayBuffer()), 'image/png');
+  } catch (e) { console.log(`No preview picture: ${e.message}`); }
+  return { $type: 'app.bsky.embed.external', external };
+}
+
+export async function send(posts, key, slot, env) {
+  const { did, accessJwt: token } = await call('com.atproto.server.createSession', {
+    body: { identifier: env.BLUESKY_HANDLE.trim().replace(/^@/, ''), password: env.BLUESKY_APP_PASSWORD.trim() },
   });
-  const auth = { Authorization: `Bearer ${session.accessJwt}` };
-  await labelAsBot(api, session, { ...auth, ...json }).catch((e) => console.log(`Bot label not added: ${e.message}`));
-  const record = { $type: 'app.bsky.feed.post', text, createdAt: new Date().toISOString(), langs: ['en'], facets: linkFacets(text) };
-  const link = text.match(URL_RE)?.[0];
-  if (link?.startsWith(SITE)) {
-    const external = { uri: link, title: 'Daily people puzzle', description: "Guess today's mystery person in seven tries." };
-    try { // the preview picture is a nice extra: post without it if it fails
-      const day = new URL(link).searchParams.get('day');
-      const img = await fetch(`${SITE}/api/og${day ? `?day=${day}` : ''}`);
-      if (!img.ok) throw new Error(`picture ${img.status}`);
-      const up = await call(`${api}/com.atproto.repo.uploadBlob`, { method: 'POST', headers: { ...auth, 'Content-Type': 'image/png' }, body: Buffer.from(await img.arrayBuffer()) });
-      external.thumb = up.blob;
-    } catch (e) { console.log(`No preview picture: ${e.message}`); }
-    record.embed = { $type: 'app.bsky.embed.external', external };
+  const collection = 'app.bsky.feed.post';
+  // Posts made before the fixed ids existed.
+  const recent = await call(`com.atproto.repo.listRecords?repo=${did}&collection=${collection}&limit=20`, { token });
+  let root;
+  for (const [part, post] of posts.entries()) {
+    const rkey = recordId(key, slot, part);
+    const there = await call(`com.atproto.repo.getRecord?repo=${did}&collection=${collection}&rkey=${rkey}`, { token, missing: true })
+      ?? (part === 0 ? recent.records.find((r) => r.value.text === post.text) : null);
+    if (there) { console.log(`Already posted: ${post.text.split('\n')[0]}`); root ??= { uri: there.uri, cid: there.cid }; continue; }
+    const record = {
+      $type: collection, text: post.text, createdAt: new Date().toISOString(), langs: ['en'], facets: linkFacets(post.text), embed: await embedFor(post, token),
+      ...(root && { reply: { root, parent: root } }),
+    };
+    const made = await call('com.atproto.repo.createRecord', { token, body: { repo: did, collection, rkey, record } });
+    root ??= { uri: made.uri, cid: made.cid };
+    console.log(`Posted: https://bsky.app/profile/${did}/post/${rkey}`);
   }
-  const made = await call(`${api}/com.atproto.repo.createRecord`, {
-    method: 'POST', headers: { ...auth, ...json },
-    body: JSON.stringify({ repo: session.did, collection: 'app.bsky.feed.post', record }),
+}
+
+// ---- Command line -----------------------------------------------------------------------
+
+async function statsIssue(env) {
+  if (!env.REPO) return null;
+  const res = await fetch(`https://api.github.com/repos/${env.REPO}/issues?state=all&creator=github-actions[bot]&per_page=20`, {
+    headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'daily-people-puzzle-social/1.0' },
   });
-  return `https://bsky.app/profile/${session.did}/post/${made.uri.split('/').pop()}`;
+  if (!res.ok) throw new Error(`GitHub issues: ${res.status}`);
+  return (await res.json()).find((i) => i.title.startsWith('Weekly stats:'));
 }
 
-const KEYS = ['BLUESKY_HANDLE', 'BLUESKY_APP_PASSWORD'];
-
-// ---- Posting --------------------------------------------------------------------
-
-const MARK = (id, state) => `<!-- social ${state} ${id} -->`;
-
-// `gh(path, options)` calls the GitHub API; `send` and `data` can be swapped in tests.
-export async function postToday({ today, data, gh, env, dryRun = false, send = blueskyPost, log = console.log }) {
-  const issues = (await gh(`/issues?state=open&labels=${encodeURIComponent(LABEL)}&per_page=100`))
-    .filter((i) => i.user.login === BOT && !i.pull_request && i.title.startsWith('Social posts:'));
-  if (!issues.length) { log('No approved week. Nothing to post.'); return 0; }
-  let failed = 0;
-  const handled = new Set();
-  for (const issue of issues) {
-    const due = parseIssue(issue.body ?? '').filter((p) => p.day === today && p.text);
-    if (!due.length) continue;
-    const comments = (await gh(`/issues/${issue.number}/comments?per_page=100`)).filter((c) => c.user.login === BOT).map((c) => c.body).join('\n');
-    for (const post of due) {
-      if (handled.has(post.id) || comments.includes(MARK(post.id, 'started'))) { log(`${post.id}: already handled`); continue; }
-      handled.add(post.id);
-      if (!dryRun && KEYS.some((k) => !env[k])) { log(`${post.id}: Bluesky keys not set up, skipped`); continue; }
-      const size = textLength(post.text);
-      const problem = /<!--|```/.test(post.text) ? "its box in the issue is broken (each text needs a line of ``` above and below)"
-        : post.cats && post.cats !== fingerprint(data, post.day) ? "the day's categories changed after the draft was written"
-        : size > LIMIT ? `it is ${size} characters and Bluesky allows ${LIMIT}` : null;
-      if (problem) { log(`::error::${post.id}: not posted, ${problem}`); failed++; continue; }
-      if (dryRun) { log(`${post.id}: would post\n${post.text}\n`); continue; }
-      // Note the attempt first: if the run dies half way, a re-run skips the post instead of doubling it.
-      const note = await gh(`/issues/${issue.number}/comments`, { method: 'POST', body: { body: `${MARK(post.id, 'started')}\nSending the ${dayName(post.day)} post to Bluesky…` } });
-      const update = (body) => gh(`/issues/comments/${note.id}`, { method: 'PATCH', body: { body: `${MARK(post.id, 'started')}\n${body}` } });
-      let link;
-      try {
-        link = await send(post.text, env);
-      } catch (e) {
-        failed++;
-        log(`::error::${post.id}: ${e.message}`);
-        await update(`The ${dayName(post.day)} post to Bluesky may not have gone out: the run's log has the error. To try again today, delete this comment and re-run the job.`);
-        continue;
-      }
-      log(`${post.id}: posted ${link}`);
-      await update(`Posted to Bluesky: ${link}`);
-    }
+export async function build(slot, now, env = {}) {
+  const data = gameData();
+  // GitHub can start a job hours late: an evening post still belongs to the day it was planned for.
+  const key = new Date(now - (slot === 'evening' ? 6 * 3600000 : 0)).toISOString().slice(0, 10);
+  let posts;
+  if (slot === 'morning') posts = morning(data, key);
+  else if (slot === 'midday') posts = await midday(key, now);
+  else {
+    if (new Date(`${key}T00:00:00Z`).getUTCDay() === 1) posts = hardest(await statsIssue(env).catch((e) => console.log(e.message)), key, now);
+    posts ??= await evening(key);
   }
-  return failed;
+  const problem = posts.problem ?? postProblem(data, key, posts);
+  return { key, posts, problem };
 }
-
-// Today's puzzle, once: does nothing if the account already posted today's link.
-export async function postNow({ today, data, env, send = blueskyPost, log = console.log }) {
-  const missing = KEYS.filter((k) => !env[k]);
-  if (missing.length) { log(`::error::Not posted: the secret ${missing.join(' and ')} is missing`); return 1; }
-  const actor = env.BLUESKY_HANDLE.trim().replace(/^@/, '');
-  const { feed } = await call(`https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?limit=30&actor=${encodeURIComponent(actor)}`);
-  if (feed.some((f) => f.post.record.text?.includes(`?day=${today}`))) { log("Today's puzzle is already posted."); return 0; }
-  log(`Posted: ${await send(dailyPost(data, today), env)}`);
-  return 0;
-}
-
-// ---- Command line ---------------------------------------------------------------
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [command, flag] = process.argv.slice(2);
-  const data = JSON.parse(await readFile(new URL('../public/data/people.json', import.meta.url), 'utf8'));
-  const today = process.env.TODAY || dateKey(new Date());
-  if (command === 'draft') {
-    const stats = process.env.STATS_BODY_FILE ? await readFile(process.env.STATS_BODY_FILE, 'utf8') : '';
-    console.log(draftIssue(data, addDays(today, 1), stats));
-  } else if (command === 'post') {
-    const gh = (path, { method = 'GET', body } = {}) => call(`https://api.github.com/repos/${process.env.REPO}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'daily-people-puzzle-social/1.0' },
-      body: body && JSON.stringify(body),
-    });
-    process.exitCode = (await postToday({ today, data, gh, env: process.env, dryRun: flag === '--dry-run' })) ? 1 : 0;
-  } else if (command === 'now') {
-    process.exitCode = await postNow({ today, data, env: process.env });
-  } else {
-    console.error('Usage: node scripts/social.mjs draft | post [--dry-run] | now');
-    process.exitCode = 1;
+  const [slot, flag] = process.argv.slice(2);
+  if (!SLOTS.includes(slot)) {
+    console.error('Usage: node scripts/social.mjs morning|midday|evening [--dry-run]');
+    process.exit(1);
   }
+  const { key, posts, problem } = await build(slot, Date.now(), process.env);
+  if (problem) console.log(`::warning::Skipped the ${slot} post for ${key}: ${problem}`);
+  else if (flag === '--dry-run') for (const p of posts) console.log(`${p.text}\n${p.image ? `[picture: ${p.image.alt}]\n` : ''}`);
+  else if (!process.env.BLUESKY_HANDLE || !process.env.BLUESKY_APP_PASSWORD) console.log('::notice::Bluesky keys not set; skipping.');
+  else await send(posts, key, slot, process.env);
 }

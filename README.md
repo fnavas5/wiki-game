@@ -60,7 +60,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
 | `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
 | `scripts/instagram.mjs`, `scripts/slides.mjs`, `scripts/slide-words.mjs` | The daily Instagram post: sends it, draws its pictures, and picks the words (see "Instagram"). |
-| `scripts/social.mjs` | Drafts the week's Bluesky posts, and sends the approved ones (see "Social posts"). |
+| `scripts/social.mjs`, `scripts/same-year.mjs` | Writes, checks and sends the Bluesky posts (see "Bluesky posts"). |
 | `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
 
@@ -281,29 +281,32 @@ spoiler-free line ready to post. It closes the previous week's issue. It uses
 the same `SITE_URL` and `REPORTS_KEY` repository secrets as the reports check,
 and never changes code or data.
 
-## Social posts
+## Bluesky posts
 
-Nothing is posted to Bluesky until you approve that week.
+`.github/workflows/social-post.yml` runs `scripts/social.mjs` three times a day
+and posts to [@peoplepuzzle.bsky.social](https://bsky.app/profile/peoplepuzzle.bsky.social):
 
-1. Every Monday, `.github/workflows/social-draft.yml` opens an issue
-   "Social posts: …" with the next seven days' posts (Tuesday to Monday): the
-   day's three categories, plus last week's hardest puzzle if one was really
-   hard. Never the answers.
-2. Edit the text in the boxes if you like, or empty a box to skip that post.
-   Then add the label **approved to post**. Remove the label to stop.
-3. Every day at 14:17 UTC, `.github/workflows/social-post.yml` sends that day's
-   posts and adds a comment with the link. A week without the label posts
-   nothing, and days missed before you approve are skipped, not sent late.
+| When (UTC) | Post |
+| --- | --- |
+| 14:17 | Today's three categories, with a link. |
+| 18:17 | One of yesterday's mystery people as a puzzle. The answer is in a reply. |
+| 22:47 | Three famous people born in the same year. The year is in a reply. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. |
 
-A post is held back, and the run fails, if it is too long or if that day's
-categories changed after the draft was written.
+The pictures come from `scripts/slides.mjs`, shared with Instagram. "Same year"
+picks its people in `scripts/same-year.mjs`.
 
-Both jobs do nothing until two repository secrets are saved (**Settings →
-Secrets and variables → Actions**): `BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWORD`
+Nobody reviews posts first, so the script checks each one and skips it if it
+names one of today's answers, reveals a puzzle that's still being played, has
+facts that disagree, or is too long. Portraits are only used when Wikimedia
+Commons marks them public domain. Each post has a fixed id for its day and time,
+so a re-run can't post it twice.
+
+It needs two repository secrets: `BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWORD`
 (an app password made in Bluesky's settings, not your real password).
 
-You can also run "Social posts: send today's" by hand to preview today's approved
-posts, or to post today's puzzle right away without a weekly issue.
+To stop posting, disable the workflow under **Actions → Bluesky: daily posts → ⋯**.
+To see a post without sending it, run the workflow by hand and leave "Really
+post it" unticked.
 
 ## Instagram
 
