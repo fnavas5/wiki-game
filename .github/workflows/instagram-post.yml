@@ -1,0 +1,50 @@
+# Once a day, posts to Instagram (@dailypeoplepuzzle): yesterday's mystery person
+# as a puzzle, the reveal, and today's three categories. Francisco approved
+# posting without a weekly review on 2026-12-28; scripts/instagram.mjs and
+# api/_instagram.js check each post and hold back any that isn't safe.
+#
+# Repository secret: INSTAGRAM_TOKEN. Until it is set, nothing is posted.
+# To stop posting: GitHub → Actions → "Instagram: daily post" → ⋯ → Disable workflow.
+#
+# Must run after noon UTC, when yesterday is over everywhere on Earth.
+# It never changes code or data.
+name: "Instagram: daily post"
+
+on:
+  schedule:
+    - cron: "23 15 * * *" # 15:23 UTC (10:23 AM Eastern in winter)
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options:
+          - Preview today's post
+          - Post today's now
+
+permissions:
+  contents: read
+
+concurrency:
+  group: instagram-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - name: Post
+        env:
+          ACTION: ${{ inputs.action }}
+          INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
+        run: |
+          case "$ACTION" in
+            Preview*) node scripts/instagram.mjs --dry-run ;;
+            *) node scripts/instagram.mjs ;;
+          esac
