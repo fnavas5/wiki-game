@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs';
 import { ImageResponse } from '@vercel/og';
 import sharp from 'sharp';
 import { addDays, altTexts, captionFor, instagramPost, isDay, postProblem, prepare, SLIDES } from './slide-words.mjs';
-import { sameYear } from './same-year.mjs';
+import { calendarPost } from './calendar.mjs';
+import { day, sameYear } from './same-year.mjs';
 
 const W = 1080, H = 1350;
 const AGENT = 'daily-people-puzzle/1.0 (https://wiki-game-swart.vercel.app)';
@@ -160,6 +161,46 @@ export async function sameYearSlides(key) {
       { jpeg: await toJpeg(yearSlide(post)), alt: `${post.year}. ${post.people.map((p) => `${p.name}, ${p.date}`).join('. ')}.` },
     ],
   };
+}
+
+// Special dates, for Bluesky (see calendar.mjs): a holiday question about three
+// people, or a round birthday.
+function holidaySlide(p) {
+  return slide({ background: C.green, color: '#fff' }, 'Answer in the replies', label(p.name),
+    ...p.people.map(({ name }, i) => serif(fit(name, 124), { marginTop: i ? 34 : 44, whiteSpace: 'nowrap' }, name)),
+    ...p.question.map((line, i) => h({ fontSize: 50, lineHeight: 1.3, marginTop: i ? 0 : 72 }, line)));
+}
+function holidayAnswerSlide(p) {
+  const rows = [p.right, ...p.people.filter((x) => x !== p.right).sort((a, b) => a.born - b.born)];
+  const longest = p.right.name.split(' ').reduce((a, b) => (b.length > a.length ? b : a), '');
+  return slide({ background: C.green, color: '#fff' }, 'New puzzles every day', label(p.name),
+    serif(Math.min(fit(longest, 200), p.right.name.split(' ').length > 2 ? 140 : 200), { marginTop: 24, lineHeight: 1 }, p.right.name),
+    h({ ...col, marginTop: 80 }, rows.map((x) => h({ alignItems: 'center', borderTop: '2px solid #ffffff55', padding: '24px 0' },
+      h({ width: 300, fontSize: 38 }, p.value(x)), serif(fit(x.name, 68, 612), { whiteSpace: 'nowrap', letterSpacing: 0 }, x.name)))));
+}
+function birthdaySlide(p) {
+  return slide({ background: C.yellow }, 'Answer in the replies', label(p.living ? 'Turning' : 'Born'),
+    serif(440, { lineHeight: 0.9, letterSpacing: -20, marginLeft: -14, marginTop: 24 }, String(p.years)),
+    serif(92, { marginTop: 36 }, p.living ? 'today.' : 'years ago today.'),
+    h({ fontSize: 50, lineHeight: 1.3, marginTop: 72 }, p.about), ...(p.clue ? [h({ fontSize: 50, lineHeight: 1.3, marginTop: 24 }, p.clue)] : []), h({ fontSize: 50, lineHeight: 1.3, marginTop: 24 }, 'Who is it?'));
+}
+
+// { slides: [{ jpeg, alt }, x2], post } or null on ordinary days
+export async function calendarSlides(key) {
+  const post = isDay(key) && calendarPost(gameData(), key);
+  if (!post) return null;
+  if (post.kind === 'birthday') {
+    const life = `Born ${day(post.person.bday)}, ${post.person.born}.`;
+    const { picture } = await portrait(post.person);
+    return { post, slides: [
+      { jpeg: await toJpeg(birthdaySlide(post)), alt: `${post.living ? `Turning ${post.years} today` : `Born ${post.years} years ago today`}. ${post.about} ${post.clue} Who is it?`.replace('  ', ' ') },
+      { jpeg: await toJpeg(revealSlide({ ...post, life }, picture)), alt: `The answer: ${post.person.name}. ${post.about} ${life}` },
+    ] };
+  }
+  return { post, slides: [
+    { jpeg: await toJpeg(holidaySlide(post)), alt: `${post.name}. ${post.people.map((p) => p.name).join(', ')}. ${post.question.join(' ')}` },
+    { jpeg: await toJpeg(holidayAnswerSlide(post)), alt: `The answer: ${post.right.name}. ${post.people.map((p) => `${p.name}, ${post.value(p)}`).join('. ')}.` },
+  ] };
 }
 
 // { jpeg, failed, source } for one slide

@@ -2,8 +2,10 @@
 //
 //   morning   today's three categories, with a link
 //   midday    one of yesterday's mystery people as a puzzle, the answer in a reply
-//   evening   three people born in the same year, the year in a reply. On Mondays,
-//             last week's hardest puzzle instead, if one was really hard
+//   evening   on a holiday or a famous round birthday, a question about it, the
+//             answer in a reply (calendar.mjs). On other Mondays, last week's
+//             hardest puzzle, if one was really hard. Otherwise three people born
+//             in the same year, the year in a reply (same-year.mjs)
 //
 //   node scripts/social.mjs morning|midday|evening [--dry-run]
 //
@@ -15,7 +17,7 @@
 import { fileURLToPath } from 'node:url';
 import { dailyPuzzle, puzzleNumber } from '../public/daily.js';
 import { addDays, canShow } from './slide-words.mjs';
-import { dailySlides, gameData, sameYearSlides } from './slides.mjs';
+import { calendarSlides, dailySlides, gameData, sameYearSlides } from './slides.mjs';
 
 const SITE = 'https://wiki-game-swart.vercel.app';
 const API = 'https://bsky.social/xrpc';
@@ -63,6 +65,27 @@ export async function evening(key) {
   return [
     { text: `${ask}\n\nAnswer in the replies.`, image: slides[0] },
     { text: `It was ${post.year}.\n\nGuess today's mystery people: ${SITE}`, image: slides[1] },
+  ];
+}
+
+// A question for a special date, or null on ordinary days.
+export async function calendar(key) {
+  const made = await calendarSlides(key);
+  if (!made) return null;
+  const { post, slides } = made;
+  let ask, answer;
+  if (post.kind === 'birthday') {
+    ask = `${post.living ? `Someone famous turns ${post.years} today.` : `Born ${post.years} years ago today.`} ${post.about}${post.clue && ` ${post.clue}`} Who is it?`;
+    answer = post.living ? `Happy birthday, ${post.person.name}!` : `It was ${post.person.name}, born in ${post.person.born}.`;
+  } else {
+    const [a, b, c] = post.people.map((p) => p.name);
+    ask = post.kind === 'first' ? `${post.title}! Who was born first: ${a}, ${b} or ${c}?`
+      : `${post.title.match(/^\P{L}*/u)[0]}Who was born on ${post.name}: ${a}, ${b} or ${c}?`;
+    answer = `It was ${post.right.name}, born ${post.kind === 'first' ? 'in' : 'on'} ${post.value(post.right)}.`;
+  }
+  return [
+    { text: `${ask}\n\nAnswer in the replies.`, image: slides[0] },
+    { text: `${answer}\n\nGuess today's mystery people: ${SITE}`, image: slides[1] },
   ];
 }
 
@@ -178,7 +201,8 @@ export async function build(slot, now, env = {}) {
   if (slot === 'morning') posts = morning(data, key);
   else if (slot === 'midday') posts = await midday(key, now);
   else {
-    if (new Date(`${key}T00:00:00Z`).getUTCDay() === 1) posts = hardest(await statsIssue(env).catch((e) => console.log(e.message)), key, now);
+    posts = await calendar(key);
+    if (!posts && new Date(`${key}T00:00:00Z`).getUTCDay() === 1) posts = hardest(await statsIssue(env).catch((e) => console.log(e.message)), key, now);
     posts ??= await evening(key);
   }
   const problem = posts.problem ?? postProblem(data, key, posts);
