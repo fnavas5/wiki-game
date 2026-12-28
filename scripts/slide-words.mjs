@@ -1,5 +1,5 @@
 // What the day's picture post says: who, which clues, captions, alt text.
-// api/_slides.js draws it. Used for Instagram, and shared with Bluesky.
+// slides.mjs draws it. Used for Instagram, and shared with Bluesky.
 //
 // A post has three slides:
 //   1. one of YESTERDAY'S mystery people as a puzzle (a game board, or their clues)
@@ -25,7 +25,7 @@ const ADULT = /porn/i;
 // portraits many Muslims object to.
 const LEAVE_OUT = new Set(['Q273055', 'Q213512', 'Q44479972', 'Q51552', 'Q153330', 'Q8467', 'Q334923', 'Q112128', 'Q39619', 'Q4730963']);
 const isChild = (p) => p.died == null && p.born > new Date().getUTCFullYear() - 19;
-const suitable = (p) => !isChild(p) && !NOT_CELEBRATED.has(p.id) && !LEAVE_OUT.has(p.id) && !DARK.test(p.description ?? '') && !/sex offender/i.test(p.description ?? '')
+export const suitable = (p) => !isChild(p) && !NOT_CELEBRATED.has(p.id) && !LEAVE_OUT.has(p.id) && !DARK.test(p.description ?? '') && !/sex offender/i.test(p.description ?? '')
   && !p.occupations.includes('drug lord') && !ADULT.test(`${p.description} ${p.occupations}`);
 
 // ---- The game's data, with the same names and countries the game shows ------------

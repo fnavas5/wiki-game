@@ -1,9 +1,9 @@
 # Once a day, posts to Instagram (@dailypeoplepuzzle): yesterday's mystery person
 # as a puzzle, the reveal, and today's three categories. Francisco approved
 # posting without a weekly review on 2026-12-28; scripts/instagram.mjs and
-# api/_instagram.js check each post and hold back any that isn't safe.
+# scripts/slide-words.mjs check each post and hold back any that isn't safe.
 #
-# Repository secret: INSTAGRAM_TOKEN. Until it is set, nothing is posted.
+# Posts go through Buffer. Repository secret: BUFFER_API_KEY. Until it is set, nothing is posted.
 # To stop posting: GitHub → Actions → "Instagram: daily post" → ⋯ → Disable workflow.
 #
 # Must run after noon UTC, when yesterday is over everywhere on Earth.
@@ -42,9 +42,16 @@ jobs:
       - name: Post
         env:
           ACTION: ${{ inputs.action }}
-          INSTAGRAM_TOKEN: ${{ secrets.INSTAGRAM_TOKEN }}
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
         run: |
           case "$ACTION" in
             Preview*) node scripts/instagram.mjs --dry-run ;;
             *) node scripts/instagram.mjs ;;
           esac
+      - name: Keep the previewed pictures for a week
+        if: ${{ startsWith(inputs.action, 'Preview') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: instagram-preview
+          path: preview/
+          retention-days: 7

@@ -59,7 +59,7 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
 | `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
-| `scripts/instagram.mjs`, `api/instagram.js`, `api/_slides.js`, `api/_instagram.js` | The daily Instagram post: sends it, serves its pictures, draws them, and picks the words (see "Instagram"). |
+| `scripts/instagram.mjs`, `scripts/slides.mjs`, `scripts/slide-words.mjs` | The daily Instagram post: sends it, draws its pictures, and picks the words (see "Instagram"). |
 | `scripts/social.mjs` | Drafts the week's Bluesky posts, and sends the approved ones (see "Social posts"). |
 | `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
 | `vercel.json` | Tells Vercel to serve the `public/` folder. |
@@ -313,15 +313,18 @@ is held back, and the run fails so GitHub emails you, if:
 - yesterday isn't over everywhere yet (noon UTC), or the post would name one of
   today's answers;
 - the facts disagree with each other, such as a death year before the birth year;
-- the key is for a different account.
+- Buffer has no @dailypeoplepuzzle connected, or Instagram refuses the post.
 
 Portraits are used only for people who have died, and only if Wikimedia Commons
 marks the picture as public domain. Otherwise the slide shows just the name.
 Porn actors, children and people known for crimes are never shown or named.
 
-- **Key:** the repository secret `INSTAGRAM_TOKEN`, an access token for the
-  account that allows `instagram_content_publish`. Until it is set, nothing is
-  posted. If Meta gave it an end date, make a new one before then.
+- **Key:** posts go through [Buffer](https://buffer.com), because Meta's own
+  route needs a Facebook login. The repository secret `BUFFER_API_KEY` is a key
+  from Buffer → Settings → API that can read the account, read and write posts,
+  and read and write assets. Until it is set, nothing is posted.
+- **If Buffer loses the connection**, the run says so: reconnect Instagram on
+  Buffer's Channels page.
 - **Preview or post by hand:** Actions → "Instagram: daily post" → Run workflow.
   It never posts the same day twice.
 - **Stop:** Actions → "Instagram: daily post" → ⋯ → Disable workflow.

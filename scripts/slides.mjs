@@ -1,6 +1,6 @@
-// Draws the slides of the daily picture post (see _instagram.js for the words).
+// Draws the slides of the daily picture post (see slide-words.mjs for the words).
 //
-//   import { dailySlides } from '../api/_slides.js';
+//   import { dailySlides } from './slides.mjs';
 //   const post = await dailySlides('2026-12-29');
 //   // { slides: [{ jpeg, alt }, ...3], caption, source, post } or { problem: 'why not' }
 //
@@ -11,17 +11,17 @@
 import { readFileSync } from 'node:fs';
 import { ImageResponse } from '@vercel/og';
 import sharp from 'sharp';
-import { addDays, altTexts, captionFor, instagramPost, isDay, postProblem, prepare, SLIDES } from './_instagram.js';
+import { addDays, altTexts, captionFor, instagramPost, isDay, postProblem, prepare, SLIDES } from './slide-words.mjs';
 
 const W = 1080, H = 1350;
 const AGENT = 'daily-people-puzzle/1.0 (https://wiki-game-swart.vercel.app)';
 const file = (path) => readFileSync(new URL(path, import.meta.url));
 const FONTS = [
-  { name: 'Serif', data: file('./_fonts/LibertinusSerif-Regular.ttf'), weight: 400, style: 'normal' },
-  { name: 'Inter', data: file('./_fonts/Inter-Medium.otf'), weight: 500, style: 'normal' },
-  { name: 'Inter', data: file('./_fonts/Inter-SemiBold.otf'), weight: 600, style: 'normal' },
+  { name: 'Serif', data: file('./fonts/LibertinusSerif-Regular.ttf'), weight: 400, style: 'normal' },
+  { name: 'Inter', data: file('./fonts/Inter-Medium.otf'), weight: 500, style: 'normal' },
+  { name: 'Inter', data: file('./fonts/Inter-SemiBold.otf'), weight: 600, style: 'normal' },
 ];
-const MARK = `data:image/png;base64,${file('./_fonts/mark.png').toString('base64')}`;
+const MARK = `data:image/png;base64,${file('./fonts/mark.png').toString('base64')}`;
 let cached;
 export const gameData = () => (cached ??= prepare(JSON.parse(file('../public/data/people.json'))));
 
@@ -146,11 +146,17 @@ export function dailyPost(key, now = Date.now()) {
   return problem ? { problem } : { post };
 }
 
-export async function dailySlides(key, { now = Date.now() } = {}) {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function dailySlides(key, { now = Date.now(), wait = sleep } = {}) {
   const { post, problem } = dailyPost(key, now);
   if (problem) return { problem };
   const alts = altTexts(post);
   const drawn = [];
-  for (let n = 1; n <= SLIDES; n++) drawn.push(await draw(post, n));
+  for (let n = 1; n <= SLIDES; n++) {
+    let slide = await draw(post, n);
+    // Wikimedia was too busy to give the portrait: try twice more, then use the name only.
+    for (let i = 0; i < 2 && slide.failed; i++) { await wait(30000); slide = await draw(post, n); }
+    drawn.push(slide);
+  }
   return { slides: drawn.map(({ jpeg }, i) => ({ jpeg, alt: alts[i] })), caption: captionFor(post), source: drawn[1].source ?? null, post };
 }

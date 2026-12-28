@@ -1,112 +1,137 @@
 // The daily Instagram post, sent once a day by .github/workflows/instagram-post.yml.
 //
 //   node scripts/instagram.mjs            post today's, unless it's already up
-//   node scripts/instagram.mjs --dry-run  only print what would go out
+//   node scripts/instagram.mjs --dry-run  only draw it, into preview/
 //
 // Francisco said posts can go out without his approval (28 December 2026), so the
-// checks are done here instead: api/_instagram.js holds a post back if it
-// would name an answer people can still play for or if the facts don't add up,
-// and portraits are used only if Wikimedia Commons marks them public domain.
+// checks are done here instead: slide-words.mjs holds a post back if it would
+// name an answer people can still play for or if the facts don't add up, and
+// slides.mjs uses a portrait only if Wikimedia Commons marks it public domain.
 //
-// INSTAGRAM_TOKEN: an access token for the account, with permission to publish.
+// It posts through Buffer (developers.buffer.com), because Meta's own route
+// needs a Facebook login and Buffer signs in with Instagram.
+//
+// BUFFER_API_KEY: a key from Buffer → Settings → API.
 
+import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { altTexts, captionFor, SLIDES } from '../api/_instagram.js';
-import { dailyPost } from '../api/_slides.js';
+import { dailySlides } from './slides.mjs';
 
-const SITE = 'https://wiki-game-swart.vercel.app';
 const ACCOUNT = 'dailypeoplepuzzle'; // never post to any other account
-const VERSION = 'v26.0';
-
-// ---- Instagram -------------------------------------------------------------------------
-
+const API = 'https://api.buffer.com';
+const UPLOADS = 'https://uploads.buffer.com/uploads';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const base64 = (s) => Buffer.from(s).toString('base64');
 
-// The pictures must be live before Instagram is asked to fetch them. Slide 2 is
-// tried again if Wikimedia was too busy to give the portrait; after that it
-// goes out with the name only.
-async function pictures(day, wait) {
-  const urls = Array.from({ length: SLIDES }, (_, i) => `${SITE}/instagram/${day}-${i + 1}.jpg`);
-  for (const url of urls) {
-    for (let i = 0; i < 4; i++) {
-      const res = await fetch(url);
-      if (!res.ok || !res.headers.get('content-type')?.startsWith('image/jpeg')) throw new Error(`the picture ${url} isn't available (${res.status})`);
-      if (!res.headers.get('cache-control')?.includes('no-store')) break;
-      if (i < 3) await wait(20000);
-    }
-  }
-  return urls;
-}
-
-// Returns the post's link, or null if that day's post is already on the account.
-export async function publish({ day, number, caption, alts, token, wait = sleep }) {
-  // Tokens starting with "IG" come from Instagram's own login, the others from Meta's.
-  const own = token.startsWith('IG');
-  const host = `https://graph.${own ? 'instagram' : 'facebook'}.com/${VERSION}`;
-  const api = async (path, params, method = 'POST') => {
-    const q = new URLSearchParams(params);
-    const res = await fetch(method === 'GET' ? `${host}/${path}?${q}` : `${host}/${path}`, {
-      method, headers: { Authorization: `Bearer ${token}` }, body: method === 'GET' ? undefined : q,
+// Returns the post's link, or null if that day's post is already up or on its way.
+export async function publish({ day, number, caption, slides, key, wait = sleep }) {
+  const refused = 'Buffer no longer accepts the key. Make a new one and save it as BUFFER_API_KEY (see README)';
+  const api = async (query, variables = {}) => {
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
     });
+    if (res.status === 401) throw new Error(refused);
     const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.error) {
-      const e = body.error ?? {};
-      throw new Error(e.code === 190 ? 'Instagram no longer accepts the key. Make a new one and save it as INSTAGRAM_TOKEN (see README).'
-        : `Instagram said: ${e.error_user_msg ?? e.message ?? res.status} (code ${e.code ?? res.status})`);
-    }
-    return body;
+    if (!res.ok || body.errors?.length) throw new Error(`Buffer said: ${body.errors?.[0]?.message ?? res.status}`);
+    return body.data;
   };
-  const accounts = own
-    ? [await api('me', { fields: 'user_id,username' }, 'GET')].map((a) => ({ id: a.user_id, username: a.username }))
-    : (await api('me/assigned_instagram_accounts', { fields: 'id,username' }, 'GET')).data;
-  const account = accounts.find((a) => a.username === ACCOUNT);
-  if (!account) throw new Error(`the key isn't for @${ACCOUNT}`);
 
-  const { data: recent } = await api(`${account.id}/media`, { fields: 'caption', limit: '10' }, 'GET');
-  if (recent.some((m) => m.caption?.includes(`(puzzle #${number})`))) return null;
-
-  const urls = await pictures(day, wait);
-  const ready = async (id) => {
-    for (let i = 0; i < 20; i++) {
-      const { status_code: status } = await api(id, { fields: 'status_code' }, 'GET');
-      if (status === 'FINISHED') return;
-      if (status !== 'IN_PROGRESS') throw new Error(`Instagram couldn't use a picture (${status})`);
-      await wait(6000);
-    }
-    throw new Error('Instagram took too long to prepare the pictures');
-  };
-  const children = [];
-  for (const [i, url] of urls.entries()) {
-    children.push((await api(`${account.id}/media`, { image_url: url, is_carousel_item: 'true', alt_text: alts[i] })).id);
+  // 1. Our Instagram account in Buffer
+  const { account } = await api('query { account { organizations { id } } }');
+  let channel, organizationId;
+  for (const org of account.organizations) {
+    const { channels } = await api('query ($input: ChannelsInput!) { channels(input: $input) { id name service isDisconnected } }', { input: { organizationId: org.id } });
+    channel = channels.find((c) => c.service === 'instagram' && c.name?.replace(/^@/, '').toLowerCase() === ACCOUNT);
+    if (channel) { organizationId = org.id; break; }
   }
-  for (const id of children) await ready(id);
-  const { id: creation } = await api(`${account.id}/media`, { media_type: 'CAROUSEL', children: children.join(','), caption });
-  await ready(creation);
-  const { id } = await api(`${account.id}/media_publish`, { creation_id: creation });
-  // The post is out. Not getting its link must not look like a failure.
-  return api(id, { fields: 'permalink' }, 'GET').then((r) => r.permalink, () => `https://www.instagram.com/${ACCOUNT}/`);
+  if (!channel) throw new Error(`Buffer has no Instagram account named @${ACCOUNT}. Connect it on Buffer's Channels page`);
+  if (channel.isDisconnected) throw new Error('Buffer has lost its connection to Instagram. Reconnect it on Buffer\'s Channels page');
+
+  // 2. Never the same day twice
+  const { posts } = await api(`query ($input: PostsInput!) { posts(first: 20, input: $input) { edges { node { text status } } } }`, {
+    input: {
+      organizationId,
+      filter: { channelIds: [channel.id], status: ['sent', 'sending', 'scheduled', 'needs_approval'] },
+      sort: [{ field: 'createdAt', direction: 'desc' }],
+    },
+  });
+  if (posts.edges?.some(({ node }) => node.text?.includes(`(puzzle #${number})`))) return null;
+
+  // 3. The pictures
+  const assets = [];
+  for (const [i, { jpeg, alt }] of slides.entries()) {
+    const res = await fetch(UPLOADS, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Tus-Resumable': '1.0.0',
+        'Content-Type': 'application/offset+octet-stream',
+        'Upload-Length': String(jpeg.length),
+        'Upload-Metadata': `filename ${base64(`${day}-${i + 1}.jpg`)},organizationId ${base64(organizationId)}`,
+      },
+      body: jpeg,
+    });
+    if (res.status === 401) throw new Error(refused);
+    if (res.status === 403) throw new Error('the Buffer key may not upload pictures. Make one that can write assets (see README)');
+    const asset = await res.json().catch(() => ({}));
+    if (!res.ok || !asset.id) throw new Error(`Buffer didn't take picture ${i + 1} (${res.status})`);
+    // Usually ready at once. If not, wait: a post can't use a picture that's still being processed.
+    let { status } = asset;
+    for (let t = 5000; status !== 'ready'; t = Math.min(t * 2, 60000)) {
+      if (status === 'failed' || t === 60000) throw new Error(`Buffer couldn't prepare picture ${i + 1} (${status})`);
+      await wait(t);
+      const { assets: found } = await api(`query { assets(input: { organizationId: ${JSON.stringify(organizationId)}, ids: [${JSON.stringify(asset.id)}] }) { edges { node { status } } } }`);
+      status = found.edges?.[0]?.node.status;
+    }
+    assets.push({ image: { id: asset.id, metadata: { altText: alt } } });
+  }
+
+  // 4. Post. Several pictures in one Instagram "post" make a carousel.
+  const { createPost } = await api(`mutation ($input: CreatePostInput!) { createPost(input: $input) {
+    ... on PostActionSuccess { post { id } }
+    ... on MutationError { message }
+  } }`, {
+    input: {
+      channelId: channel.id, text: caption, assets, mode: 'shareNow', schedulingType: 'automatic', needsApproval: false,
+      metadata: { instagram: { type: 'post', shouldShareToFeed: true } },
+    },
+  });
+  if (!createPost.post) throw new Error(`Buffer refused the post: ${createPost.message}`);
+
+  // 5. Buffer accepts first and sends after, so wait for Instagram's answer.
+  for (let i = 0; i < 20; i++) {
+    await wait(15000);
+    const { post } = await api('query ($input: PostInput!) { post(input: $input) { status externalLink error { message } } }', { input: { id: createPost.post.id } });
+    if (post.status === 'sent') return post.externalLink ?? `https://www.instagram.com/${ACCOUNT}/`;
+    if (post.status === 'error') throw new Error(`Instagram refused the post: ${post.error?.message ?? 'no reason given'}`);
+  }
+  throw new Error('Buffer took the post but hasn\'t confirmed it went out');
 }
 
 // ---- Command line ---------------------------------------------------------------------------
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+async function main() {
   const day = process.env.TODAY || new Date().toISOString().slice(0, 10);
-  const token = process.env.INSTAGRAM_TOKEN?.trim();
-  const { post, problem } = dailyPost(day);
-  if (problem) {
-    console.log(`::error::Instagram: not posted, ${problem}.`);
-    process.exitCode = 1;
-  } else if (process.argv.includes('--dry-run')) {
-    console.log(`Would post ${SLIDES} pictures (${SITE}/instagram/${day}-1.jpg and on) with:\n\n${captionFor(post)}`);
-  } else if (!token) {
-    console.log('::notice::The secret INSTAGRAM_TOKEN is not set: nothing posted.');
-  } else {
-    try {
-      const link = await publish({ day, number: post.number, caption: captionFor(post), alts: altTexts(post), token });
-      console.log(link ? `Posted: ${link}` : 'Today\'s post is already up.');
-    } catch (e) {
-      console.log(`::error::Instagram: ${e.message}. Check the account before running this again.`);
-      process.exitCode = 1;
-    }
+  const key = process.env.BUFFER_API_KEY?.trim();
+  const dryRun = process.argv.includes('--dry-run');
+  if (!key && !dryRun) return console.log('::notice::The secret BUFFER_API_KEY is not set: nothing posted.');
+  const { slides, caption, source, post, problem } = await dailySlides(day);
+  if (problem) throw new Error(`not posted, ${problem}`);
+  console.log(source ? `Portrait: ${source}` : 'No portrait: the reveal shows the name only.');
+  if (dryRun) {
+    await mkdir('preview', { recursive: true });
+    for (const [i, { jpeg }] of slides.entries()) await writeFile(`preview/${day}-${i + 1}.jpg`, jpeg);
+    return console.log(`Would post ${slides.length} pictures (saved in preview/) with:\n\n${caption}`);
   }
+  const link = await publish({ day, number: post.number, caption, slides, key });
+  console.log(link ? `Posted: ${link}` : 'Today\'s post is already up.');
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.log(`::error::Instagram: ${e.message}. Check the account before running this again.`);
+    process.exitCode = 1;
+  });
 }
