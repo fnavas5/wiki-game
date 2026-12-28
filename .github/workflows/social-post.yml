@@ -1,0 +1,49 @@
+# Once a day, sends that day's posts to Bluesky and X, but only from a weekly
+# issue that Francisco has labelled "approved to post". No label, no post.
+#
+# Repository secrets (an account without its keys is skipped):
+#   BLUESKY_HANDLE, BLUESKY_APP_PASSWORD
+#   X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN, X_ACCESS_SECRET
+#
+# Run by hand with "dry run" ticked to see today's posts without sending them.
+name: "Social posts: send today's"
+
+on:
+  schedule:
+    - cron: "17 14 * * *" # 14:17 UTC (9:17 AM Eastern in winter)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only show what would be posted
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: social-post
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Send today's approved posts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+          BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_SECRET: ${{ secrets.X_ACCESS_SECRET }}
+        run: node scripts/social.mjs post $DRY_RUN
