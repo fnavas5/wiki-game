@@ -170,7 +170,7 @@ async function signIn(env) {
     const record = { $type: COLLECTION, text, createdAt: new Date().toISOString(), langs: ['en'], facets: linkFacets(text), embed, reply: { root: parent, parent } };
     await call('com.atproto.repo.createRecord', { token, body: { repo: did, collection: COLLECTION, rkey, record } });
   }
-  return { find, reply };
+  return { profile: `https://bsky.app/profile/${did}`, find, reply };
 }
 
 // ---- The daily run ----------------------------------------------------------------------
@@ -200,8 +200,8 @@ async function queue(buffer, key, slot, { text, image, card }, due) {
 // Returns a line about each post, and any problems. One bad post doesn't stop the
 // others. Never says what a coming post is about: logs are public.
 export async function daily(env, now = Date.now(), wait) {
-  const buffer = await connect(env.BUFFER_API_KEY, 'bluesky', env.BLUESKY_HANDLE.trim(), wait);
   const bluesky = await signIn(env);
+  const buffer = await connect(env.BUFFER_API_KEY, 'bluesky', bluesky.profile, wait);
   const data = gameData();
   const today = new Date(now).toISOString().slice(0, 10);
   const done = [], problems = [];
@@ -291,8 +291,9 @@ async function main() {
       if (problem) console.log(`Held back: ${problem}`);
       else for (const p of posts) console.log(`${p.text}\n${p.image ? `[picture: ${p.image.alt}]\n` : ''}`);
     }
-    if (env.BUFFER_API_KEY) await connect(env.BUFFER_API_KEY, 'bluesky', env.BLUESKY_HANDLE.trim());
-    return console.log(env.BUFFER_API_KEY ? 'Buffer: the key works and the account is connected.' : 'BUFFER_API_KEY not set, so Buffer was not checked.');
+    if (!env.BLUESKY_HANDLE || !env.BLUESKY_APP_PASSWORD || !env.BUFFER_API_KEY) return console.log('Keys not set, so Bluesky and Buffer were not checked.');
+    const { posts } = await connect(env.BUFFER_API_KEY, 'bluesky', (await signIn(env)).profile);
+    return console.log(`Bluesky and Buffer: the keys work and the account is connected. ${posts.filter((p) => p.status === 'scheduled').length} posts are queued.`);
   }
   if (!env.BLUESKY_HANDLE || !env.BLUESKY_APP_PASSWORD || !env.BUFFER_API_KEY) return console.log('::notice::Bluesky or Buffer keys not set; skipping.');
   const { done, problems } = await daily(env);

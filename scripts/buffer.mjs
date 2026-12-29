@@ -7,10 +7,10 @@ const API = 'https://api.buffer.com';
 const UPLOADS = 'https://uploads.buffer.com/uploads';
 const REFUSED = 'Buffer no longer accepts the key. Make a new one and save it as BUFFER_API_KEY (see README)';
 const base64 = (s) => Buffer.from(s).toString('base64');
-const plain = (name) => (name ?? '').replace(/^@/, '').toLowerCase();
 
-// One account in Buffer: `posts` are its newest, whatever their status.
-export async function connect(key, service, handle, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
+// One account in Buffer, found by its profile address because Buffer may list it by
+// display name, which can change. `posts` are its newest, whatever their status.
+export async function connect(key, service, profile, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
   const api = async (query, variables = {}) => {
     const res = await fetch(API, {
       method: 'POST',
@@ -26,11 +26,11 @@ export async function connect(key, service, handle, wait = (ms) => new Promise((
   const { account } = await api('query { account { organizations { id } } }');
   let channel, organizationId;
   for (const org of account.organizations) {
-    const { channels } = await api('query ($input: ChannelsInput!) { channels(input: $input) { id name service isDisconnected } }', { input: { organizationId: org.id } });
-    channel = channels.find((c) => c.service === service && plain(c.name) === plain(handle));
+    const { channels } = await api('query ($input: ChannelsInput!) { channels(input: $input) { id service externalLink isDisconnected } }', { input: { organizationId: org.id } });
+    channel = channels.find((c) => c.service === service && c.externalLink === profile);
     if (channel) { organizationId = org.id; break; }
   }
-  if (!channel) throw new Error(`Buffer has no ${service} account named ${handle}. Connect it on Buffer's Channels page`);
+  if (!channel) throw new Error(`Buffer has no ${service} account at ${profile}. Connect it on Buffer's Channels page`);
   if (channel.isDisconnected) throw new Error(`Buffer has lost its connection to ${service}. Reconnect it on Buffer's Channels page`);
 
   // Buffer lists nothing if asked for several statuses at once, so ask for every post.
