@@ -132,7 +132,7 @@ function todaySlide(p) {
 
 // "Same year", for Bluesky: the names, then the year (see same-year.mjs).
 function namesSlide(p) {
-  return slide({ background: C.green, color: '#fff' }, 'Answer in the replies',
+  return slide({ background: C.green, color: '#fff' }, 'Answer here tomorrow',
     ...p.people.map(({ name }, i) => serif(fit(name, 124), { marginTop: i ? 34 : 0, whiteSpace: 'nowrap' }, name)),
     h({ fontSize: 50, lineHeight: 1.3, marginTop: 72 }, 'All born in the same year.'),
     h({ fontSize: 50, lineHeight: 1.3 }, 'Which year?'));
@@ -166,7 +166,7 @@ export async function sameYearSlides(key) {
 // Special dates, for Bluesky (see calendar.mjs): a holiday question about three
 // people, or a round birthday.
 function holidaySlide(p) {
-  return slide({ background: C.green, color: '#fff' }, 'Answer in the replies', label(p.name),
+  return slide({ background: C.green, color: '#fff' }, 'Answer here tomorrow', label(p.name),
     ...p.people.map(({ name }, i) => serif(fit(name, 124), { marginTop: i ? 34 : 44, whiteSpace: 'nowrap' }, name)),
     ...p.question.map((line, i) => h({ fontSize: 50, lineHeight: 1.3, marginTop: i ? 0 : 72 }, line)));
 }
@@ -179,7 +179,7 @@ function holidayAnswerSlide(p) {
       h({ width: 300, fontSize: 38 }, p.value(x)), serif(fit(x.name, 68, 612), { whiteSpace: 'nowrap', letterSpacing: 0 }, x.name)))));
 }
 function birthdaySlide(p) {
-  return slide({ background: C.yellow }, 'Answer in the replies', label(p.living ? 'Turning' : 'Born'),
+  return slide({ background: C.yellow }, 'Answer here tomorrow', label(p.living ? 'Turning' : 'Born'),
     serif(440, { lineHeight: 0.9, letterSpacing: -20, marginLeft: -14, marginTop: 24 }, String(p.years)),
     serif(92, { marginTop: 36 }, p.living ? 'today.' : 'years ago today.'),
     h({ fontSize: 50, lineHeight: 1.3, marginTop: 72 }, p.about), ...(p.clue ? [h({ fontSize: 50, lineHeight: 1.3, marginTop: 24 }, p.clue)] : []), h({ fontSize: 50, lineHeight: 1.3, marginTop: 24 }, 'Who is it?'));
