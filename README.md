@@ -340,14 +340,15 @@ post it" unticked.
 
 ## Instagram
 
-Once a day at 15:23 UTC, `.github/workflows/instagram-post.yml` posts three
-pictures to @dailypeoplepuzzle: one of yesterday's mystery people as a puzzle
+Buffer posts to @dailypeoplepuzzle once a day at 10:30 AM Eastern. Once a day,
+`.github/workflows/instagram-post.yml` fills its queue for the next three days, so
+it doesn't matter when GitHub starts a run late or skips one. A post is three
+pictures: one of yesterday's mystery people as a puzzle
 (a game board or their clues), who it was, and today's three categories with
 the decade each person was born in. Nobody approves each post. Instead, a post
 is held back, and the run fails so GitHub emails you, if:
 
-- yesterday isn't over everywhere yet (noon UTC), or the post would name one of
-  today's answers;
+- the post would name one of that day's answers, or an answer that's coming up;
 - the facts disagree with each other, such as a death year before the birth year;
 - Buffer has no @dailypeoplepuzzle connected, or Instagram refuses the post.
 
@@ -362,10 +363,13 @@ Porn actors, children and people known for crimes are never shown or named.
   Keys expire (a year at most): make a new one and save it under the same name.
 - **If Buffer loses the connection**, the run says so: reconnect Instagram on
   Buffer's Channels page.
-- **Preview or post by hand:** Actions → "Instagram: daily post" → Run workflow.
-  Preview draws the post and checks the key without posting. It never posts the
-  same day twice.
-- **Stop:** Actions → "Instagram: daily post" → ⋯ → Disable workflow.
+- **Changing a queued post:** delete it in Buffer, and the next run makes it again.
+  Do that if you correct a person's data after their post was queued.
+- **Preview, or fill the queue by hand:** Actions → "Instagram: daily post" → Run workflow.
+  Preview draws today's post and checks the key without posting. Filling the queue
+  skips days that are already queued or posted.
+- **Stop:** Actions → "Instagram: daily post" → ⋯ → Disable workflow, then
+  delete the queued posts in Buffer.
 
 ## Putting the puzzle on other sites
 

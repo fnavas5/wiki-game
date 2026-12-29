@@ -55,7 +55,7 @@ export async function portrait(person) {
       .resize(W, 800, { fit: 'cover', position: size.height > size.width ? 'top' : 'centre' }).jpeg({ quality: 90 }).toBuffer();
     return { picture: `data:image/jpeg;base64,${small.toString('base64')}`, source: person.image.page };
   } catch (e) {
-    console.error(`Portrait of ${person.id}: ${e.message}`);
+    console.error(`Portrait: ${e.message}`);
     return { picture: null, failed: true };
   }
 }

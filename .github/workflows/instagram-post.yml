@@ -1,18 +1,20 @@
-# Once a day, posts to Instagram (@dailypeoplepuzzle): yesterday's mystery person
+# Once a day, queues the next three days' Instagram posts (@dailypeoplepuzzle) in
+# Buffer, which publishes one a day at 10:30 AM Eastern: yesterday's mystery person
 # as a puzzle, the reveal, and today's three categories. Francisco approved
 # posting without a weekly review on 2026-12-28; scripts/instagram.mjs and
 # scripts/slide-words.mjs check each post and hold back any that isn't safe.
 #
 # Posts go through Buffer. Repository secret: BUFFER_API_KEY. Until it is set, nothing is posted.
-# To stop posting: GitHub → Actions → "Instagram: daily post" → ⋯ → Disable workflow.
+# To stop posting: GitHub → Actions → "Instagram: daily post" → ⋯ → Disable workflow,
+# and delete the queued posts in Buffer.
 #
-# Must run after noon UTC, when yesterday is over everywhere on Earth.
 # It never changes code or data.
 name: "Instagram: daily post"
 
 on:
   schedule:
-    - cron: "23 15 * * *" # 15:23 UTC (10:23 AM Eastern in winter)
+    # The time doesn't matter much: GitHub often starts it hours late, and the queue covers that.
+    - cron: "23 12 * * *"
   workflow_dispatch:
     inputs:
       action:
@@ -20,7 +22,7 @@ on:
         type: choice
         options:
           - Preview today's post
-          - Post today's now
+          - Queue the next posts
 
 permissions:
   contents: read
@@ -32,7 +34,7 @@ concurrency:
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
