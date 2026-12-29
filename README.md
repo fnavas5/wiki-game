@@ -311,14 +311,17 @@ and never changes code or data.
 
 ## Bluesky posts
 
-`.github/workflows/social-post.yml` runs `scripts/social.mjs` three times a day
-and posts to [@peoplepuzzle.bsky.social](https://bsky.app/profile/peoplepuzzle.bsky.social):
+`.github/workflows/social-post.yml` runs `scripts/social.mjs` and posts three
+times a day to [@peoplepuzzle.bsky.social](https://bsky.app/profile/peoplepuzzle.bsky.social):
 
-| When (UTC) | Post |
+| From (UTC) | Post |
 | --- | --- |
-| 14:17 | Today's three categories, with a link. |
-| 18:17 | One of yesterday's mystery people as a puzzle. The answer is in a reply. |
-| 22:47 | Three famous people born in the same year. The year is in a reply. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. On holidays and famous round birthdays, a question about that instead. |
+| 14:00 | Today's three categories, with a link. |
+| 18:00 | One of yesterday's mystery people as a puzzle. The answer is in a reply. |
+| 22:30 | Three famous people born in the same year. The year is in a reply. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. On holidays and famous round birthdays, a question about that instead. |
+
+GitHub often starts timed runs hours late or skips them, so the job tries twice
+an hour and each run sends the next post that is due, if any.
 
 The pictures come from `scripts/slides.mjs`, shared with Instagram. "Same year"
 picks its people in `scripts/same-year.mjs`, and special dates come from

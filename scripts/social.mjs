@@ -7,7 +7,8 @@
 //             hardest puzzle, if one was really hard. Otherwise three people born
 //             in the same year, the year in a reply (same-year.mjs)
 //
-//   node scripts/social.mjs morning|midday|evening [--dry-run]
+//   node scripts/social.mjs auto                               the next post that is due
+//   node scripts/social.mjs morning|midday|evening [--dry-run]  this one
 //
 // Run by .github/workflows/social-post.yml. Francisco approved posting without a
 // review on 2026-12-28, so every post is checked here first and skipped if a
@@ -23,6 +24,9 @@ const SITE = 'https://wiki-game-swart.vercel.app';
 const API = 'https://bsky.social/xrpc';
 const LIMIT = 300; // characters Bluesky allows
 const HARD = 60; // "only X% solved it" needs fewer than this share of winners
+// When each post may go out, in hours UTC counted from the start of its day
+// (28.5 is 4:30 the next morning, still the evening in America).
+const DUE = { morning: [14, 24], midday: [18, 24], evening: [22.5, 28.5] };
 const URL_RE = /https?:\/\/[^\s]+/g;
 const SLOTS = ['morning', 'midday', 'evening'];
 
@@ -134,8 +138,8 @@ export function recordId(key, slot, part) {
   return id;
 }
 
-async function call(path, { token, body, type = 'application/json', missing = false } = {}) {
-  const res = await fetch(`${API}/${path}`, {
+async function call(path, { token, body, type = 'application/json', missing = false, api = API } = {}) {
+  const res = await fetch(`${api}/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body !== undefined && { 'Content-Type': type }) },
     body: body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body),
@@ -182,6 +186,28 @@ export async function send(posts, key, slot, env) {
   }
 }
 
+// GitHub starts timed runs hours late and skips many, so the job tries often and
+// asks here what is due: the first post of the day that isn't up yet, or null.
+// One at a time, so a late start doesn't send three posts at once.
+export async function nextDue(now, isUp) {
+  for (const slot of SLOTS) {
+    const key = dayOf(slot, now);
+    const hours = (now - Date.parse(`${key}T00:00:00Z`)) / 3600000;
+    const [from, to] = DUE[slot];
+    if (hours >= from && hours < to && !await isUp(key, slot)) return slot;
+  }
+  return null;
+}
+
+// Is this post up, with its reply if it has one? A post with a picture always has one.
+export async function isPosted(key, slot, env) {
+  const api = 'https://public.api.bsky.app/xrpc'; // can be read without signing in
+  const { did } = await call(`com.atproto.identity.resolveHandle?handle=${env.BLUESKY_HANDLE.trim().replace(/^@/, '')}`, { api });
+  const get = (part) => call(`com.atproto.repo.getRecord?repo=${did}&collection=app.bsky.feed.post&rkey=${recordId(key, slot, part)}`, { api, missing: true });
+  const post = await get(0);
+  return Boolean(post && (post.value.embed?.$type !== 'app.bsky.embed.images' || await get(1)));
+}
+
 // ---- Command line -----------------------------------------------------------------------
 
 async function statsIssue(env) {
@@ -193,10 +219,12 @@ async function statsIssue(env) {
   return (await res.json()).find((i) => i.title.startsWith('Weekly stats:'));
 }
 
+// GitHub can start a job hours late: an evening post still belongs to the day it was planned for.
+const dayOf = (slot, now) => new Date(now - (slot === 'evening' ? 6 * 3600000 : 0)).toISOString().slice(0, 10);
+
 export async function build(slot, now, env = {}) {
   const data = gameData();
-  // GitHub can start a job hours late: an evening post still belongs to the day it was planned for.
-  const key = new Date(now - (slot === 'evening' ? 6 * 3600000 : 0)).toISOString().slice(0, 10);
+  const key = dayOf(slot, now);
   let posts;
   if (slot === 'morning') posts = morning(data, key);
   else if (slot === 'midday') posts = await midday(key, now);
@@ -209,15 +237,27 @@ export async function build(slot, now, env = {}) {
   return { key, posts, problem };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [slot, flag] = process.argv.slice(2);
-  if (!SLOTS.includes(slot)) {
-    console.error('Usage: node scripts/social.mjs morning|midday|evening [--dry-run]');
-    process.exit(1);
-  }
+async function run(slot, dryRun) {
   const { key, posts, problem } = await build(slot, Date.now(), process.env);
   if (problem) console.log(`::warning::Skipped the ${slot} post for ${key}: ${problem}`);
-  else if (flag === '--dry-run') for (const p of posts) console.log(`${p.text}\n${p.image ? `[picture: ${p.image.alt}]\n` : ''}`);
-  else if (!process.env.BLUESKY_HANDLE || !process.env.BLUESKY_APP_PASSWORD) console.log('::notice::Bluesky keys not set; skipping.');
+  else if (dryRun) for (const p of posts) console.log(`${p.text}\n${p.image ? `[picture: ${p.image.alt}]\n` : ''}`);
   else await send(posts, key, slot, process.env);
+  return !problem;
 }
+
+async function main() {
+  const [slot, flag] = process.argv.slice(2);
+  if (slot !== 'auto' && !SLOTS.includes(slot)) throw new Error('Usage: node scripts/social.mjs auto|morning|midday|evening [--dry-run]');
+  const dryRun = flag === '--dry-run';
+  if (!dryRun && (!process.env.BLUESKY_HANDLE || !process.env.BLUESKY_APP_PASSWORD)) return console.log('::notice::Bluesky keys not set; skipping.');
+  if (slot !== 'auto') return run(slot, dryRun);
+  const skipped = new Set(); // a post held back by a check doesn't hold up the next one
+  for (;;) {
+    const due = await nextDue(Date.now(), (key, s) => skipped.has(s) || isPosted(key, s, process.env));
+    if (!due) return console.log('Nothing more is due right now.');
+    if (await run(due, dryRun)) return;
+    skipped.add(due);
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();

@@ -6,15 +6,18 @@
 # Repository secrets: BLUESKY_HANDLE, BLUESKY_APP_PASSWORD (an app password).
 # To stop posting: GitHub → Actions → "Bluesky: daily posts" → ⋯ → Disable workflow.
 #
-# The midday post must run after noon UTC, when yesterday is over everywhere on
+# The midday post must go out after noon UTC, when yesterday is over everywhere on
 # Earth. It never changes code or data.
 name: "Bluesky: daily posts"
 
 on:
   schedule:
-    - cron: "17 14 * * *" # morning: 9:17 AM Eastern in winter
-    - cron: "17 18 * * *" # midday: 1:17 PM Eastern in winter
-    - cron: "47 22 * * *" # evening: 5:47 PM Eastern in winter
+    # GitHub starts this repository's timed runs hours late and skips many, so it
+    # tries twice an hour. Each run sends the next post that is due, if any:
+    # morning from 14:00 UTC (9 AM Eastern in winter), midday from 18:00, evening
+    # from 22:30. Posts that are already up are never sent again.
+    - cron: "17,47 14-23 * * *"
+    - cron: "17,47 0-3 * * *"
   workflow_dispatch:
     inputs:
       slot:
@@ -47,7 +50,6 @@ jobs:
       - name: Post
         env:
           EVENT: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
           SLOT: ${{ inputs.slot }}
           SEND: ${{ inputs.send }}
           GH_TOKEN: ${{ github.token }}
@@ -55,12 +57,9 @@ jobs:
           BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
           BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
         run: |
-          case "$CRON" in
-            "17 14 * * *") SLOT=morning ;;
-            "17 18 * * *") SLOT=midday ;;
-            "47 22 * * *") SLOT=evening ;;
-          esac
-          if [ "$EVENT" = schedule ] || [ "$SEND" = true ]; then
+          if [ "$EVENT" = schedule ]; then
+            node scripts/social.mjs auto
+          elif [ "$SEND" = true ]; then
             node scripts/social.mjs "$SLOT"
           else
             node scripts/social.mjs "$SLOT" --dry-run
