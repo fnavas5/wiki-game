@@ -1,32 +1,39 @@
 // Bluesky posts for @peoplepuzzle.bsky.social, up to three a day:
 //
 //   morning   today's three categories, with a link
-//   midday    one of yesterday's mystery people as a puzzle, the answer in a reply
+//   midday    one of yesterday's mystery people as a puzzle, the answer in a reply the next day
 //   evening   on a holiday or a famous round birthday, a question about it, the
-//             answer in a reply (calendar.mjs). On other Mondays, last week's
+//             answer in a reply the next day (calendar.mjs). On other Mondays, last week's
 //             hardest puzzle, if one was really hard. Otherwise three people born
-//             in the same year, the year in a reply (same-year.mjs)
+//             in the same year, the year in a reply the next day (same-year.mjs)
 //
-//   node scripts/social.mjs auto                               the next post that is due
-//   node scripts/social.mjs morning|midday|evening [--dry-run]  this one
+//   node scripts/social.mjs            queue what's missing, and add the answers
+//   node scripts/social.mjs --dry-run  show today's three, without posting
 //
-// Run by .github/workflows/social-post.yml. Francisco approved posting without a
-// review on 2026-12-28, so every post is checked here first and skipped if a
-// check fails. Each post has a fixed id for its day and time, so a second run
-// can't post it twice.
+// Run once a day by .github/workflows/social-post.yml. Buffer publishes the posts
+// at their times (see WHEN), because GitHub starts timed runs hours late. Its free
+// plan can't queue several posts with replies, so the answers are added here, by
+// the next day's run, straight on Bluesky.
+//
+// Francisco approved posting without a review on 2026-12-28, so every post is
+// checked here first and skipped if a check fails.
 
 import { fileURLToPath } from 'node:url';
 import { dailyPuzzle, puzzleNumber } from '../public/daily.js';
+import { connect } from './buffer.mjs';
 import { addDays, canShow } from './slide-words.mjs';
 import { calendarSlides, dailySlides, gameData, sameYearSlides } from './slides.mjs';
 
 const SITE = 'https://wiki-game-swart.vercel.app';
 const API = 'https://bsky.social/xrpc';
+const COLLECTION = 'app.bsky.feed.post';
 const LIMIT = 300; // characters Bluesky allows
 const HARD = 60; // "only X% solved it" needs fewer than this share of winners
-// When each post may go out, in hours UTC counted from the start of its day
-// (28.5 is 4:30 the next morning, still the evening in America).
-const DUE = { morning: [14, 24], midday: [18, 24], evening: [22.5, 28.5] };
+// Eastern time. Midday must be after noon UTC, when yesterday is over everywhere on Earth.
+const WHEN = { morning: [9, 30], midday: [13, 0], evening: [17, 30] };
+const DAYS_AHEAD = 2; // with today that's 9 posts, and Buffer's free plan holds 10
+const ANSWER_DAYS = 4; // how far back to look for questions without an answer
+const MINUTE = 60000;
 const URL_RE = /https?:\/\/[^\s]+/g;
 const SLOTS = ['morning', 'midday', 'evening'];
 
@@ -56,7 +63,7 @@ export async function midday(key, now) {
     ? turn(['Three guesses in. Who was yesterday\'s mystery person?', 'Could you get yesterday\'s mystery person from this board?', 'Yesterday\'s puzzle, three guesses in. What would you type next?'], key)
     : turn(['Who was yesterday\'s mystery person? Here are the clues.', 'Could you name yesterday\'s mystery person from these clues?', 'Yesterday\'s mystery person, name blacked out. Who is it?'], key);
   return [
-    { text: `${ask}\n\nCategory: ${post.from}. Answer in the replies.`, image: slides[0] },
+    { text: `${ask}\n\nCategory: ${post.from}. Answer here tomorrow.`, image: slides[0] },
     { text: `It was ${post.person.name}.\n\nToday's three are waiting: ${SITE}`, image: slides[1] },
   ];
 }
@@ -67,7 +74,7 @@ export async function evening(key) {
   const [a, b, c] = post.people.map((p) => p.name);
   const ask = turn([`${a}, ${b} and ${c} were all born in the same year. Which one?`, `Which year gave us ${a}, ${b} and ${c}?`, `${a}, ${b}, ${c}: one birth year. What's your guess?`], key);
   return [
-    { text: `${ask}\n\nAnswer in the replies.`, image: slides[0] },
+    { text: `${ask}\n\nAnswer here tomorrow.`, image: slides[0] },
     { text: `It was ${post.year}.\n\nGuess today's mystery people: ${SITE}`, image: slides[1] },
   ];
 }
@@ -80,7 +87,7 @@ export async function calendar(key) {
   let ask, answer;
   if (post.kind === 'birthday') {
     ask = `${post.living ? `Someone famous turns ${post.years} today.` : `Born ${post.years} years ago today.`} ${post.about}${post.clue && ` ${post.clue}`} Who is it?`;
-    answer = post.living ? `Happy birthday, ${post.person.name}!` : `It was ${post.person.name}, born in ${post.person.born}.`;
+    answer = post.living ? `It's ${post.person.name}. Happy birthday!` : `It was ${post.person.name}, born in ${post.person.born}.`;
   } else {
     const [a, b, c] = post.people.map((p) => p.name);
     ask = post.kind === 'first' ? `${post.title}! Who was born first: ${a}, ${b} or ${c}?`
@@ -88,7 +95,7 @@ export async function calendar(key) {
     answer = `It was ${post.right.name}, born ${post.kind === 'first' ? 'in' : 'on'} ${post.value(post.right)}.`;
   }
   return [
-    { text: `${ask}\n\nAnswer in the replies.`, image: slides[0] },
+    { text: `${ask}\n\nAnswer here tomorrow.`, image: slides[0] },
     { text: `${answer}\n\nGuess today's mystery people: ${SITE}`, image: slides[1] },
   ];
 }
@@ -129,7 +136,7 @@ export function linkFacets(text) {
 }
 
 // Bluesky's record ids are a time in microseconds. Built from the day and slot
-// instead of the clock, the same post always gets the same id.
+// instead of the clock, the same post always gets the same id and can't go up twice.
 export function recordId(key, slot, part) {
   const minutes = SLOTS.indexOf(slot) * 10 + part;
   let n = (BigInt(Date.parse(`${key}T12:00:00Z`) + minutes * 60000) * 1000n) << 10n;
@@ -138,74 +145,113 @@ export function recordId(key, slot, part) {
   return id;
 }
 
-async function call(path, { token, body, type = 'application/json', missing = false, api = API } = {}) {
-  const res = await fetch(`${api}/${path}`, {
+async function call(path, { token, body, type = 'application/json' } = {}) {
+  const res = await fetch(`${API}/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body !== undefined && { 'Content-Type': type }) },
     body: body === undefined || Buffer.isBuffer(body) ? body : JSON.stringify(body),
   });
   const text = await res.text();
-  if (missing && res.status === 400 && /RecordNotFound|Could not locate record/.test(text)) return null;
   if (!res.ok) throw new Error(`${path.split('?')[0]}: ${res.status} ${text.slice(0, 300)}`);
   return JSON.parse(text);
 }
 
 const upload = async (token, bytes, type) => (await call('com.atproto.repo.uploadBlob', { token, body: bytes, type })).blob;
 
-async function embedFor({ image, card }, token) {
-  if (image) return { $type: 'app.bsky.embed.images', images: [{ image: await upload(token, image.jpeg, 'image/jpeg'), alt: image.alt, aspectRatio: { width: 1080, height: 1350 } }] };
-  const external = { uri: card, title: 'Daily people puzzle', description: 'Guess the mystery person in seven tries.' };
-  try { // the preview picture is a nice extra: post without it if it fails
-    const res = await fetch(`${SITE}/api/og${new URL(card).search}`);
-    if (!res.ok) throw new Error(`picture ${res.status}`);
-    external.thumb = await upload(token, Buffer.from(await res.arrayBuffer()), 'image/png');
-  } catch (e) { console.log(`No preview picture: ${e.message}`); }
-  return { $type: 'app.bsky.embed.external', external };
-}
-
-export async function send(posts, key, slot, env) {
+async function signIn(env) {
   const { did, accessJwt: token } = await call('com.atproto.server.createSession', {
     body: { identifier: env.BLUESKY_HANDLE.trim().replace(/^@/, ''), password: env.BLUESKY_APP_PASSWORD.trim() },
   });
-  const collection = 'app.bsky.feed.post';
-  // Posts made before the fixed ids existed.
-  const recent = await call(`com.atproto.repo.listRecords?repo=${did}&collection=${collection}&limit=20`, { token });
-  let root;
-  for (const [part, post] of posts.entries()) {
-    const rkey = recordId(key, slot, part);
-    const there = await call(`com.atproto.repo.getRecord?repo=${did}&collection=${collection}&rkey=${rkey}`, { token, missing: true })
-      ?? (part === 0 ? recent.records.find((r) => r.value.text === post.text) : null);
-    if (there) { console.log(`Already posted: ${post.text.split('\n')[0]}`); root ??= { uri: there.uri, cid: there.cid }; continue; }
-    const record = {
-      $type: collection, text: post.text, createdAt: new Date().toISOString(), langs: ['en'], facets: linkFacets(post.text), embed: await embedFor(post, token),
-      ...(root && { reply: { root, parent: root } }),
-    };
-    const made = await call('com.atproto.repo.createRecord', { token, body: { repo: did, collection, rkey, record } });
-    root ??= { uri: made.uri, cid: made.cid };
-    console.log(`Posted: https://bsky.app/profile/${did}/post/${rkey}`);
+  const { records } = await call(`com.atproto.repo.listRecords?repo=${did}&collection=${COLLECTION}&limit=100`, { token });
+  const find = (rkey) => records.find((r) => r.uri.endsWith(`/${rkey}`));
+  async function reply(root, { text, image }, rkey) {
+    const parent = { uri: root.uri, cid: root.cid };
+    const embed = { $type: 'app.bsky.embed.images', images: [{ image: await upload(token, image.jpeg, 'image/jpeg'), alt: image.alt, aspectRatio: { width: 1080, height: 1350 } }] };
+    const record = { $type: COLLECTION, text, createdAt: new Date().toISOString(), langs: ['en'], facets: linkFacets(text), embed, reply: { root: parent, parent } };
+    await call('com.atproto.repo.createRecord', { token, body: { repo: did, collection: COLLECTION, rkey, record } });
   }
+  return { find, reply };
 }
 
-// GitHub starts timed runs hours late and skips many, so the job tries often and
-// asks here what is due: the first post of the day that isn't up yet, or null.
-// One at a time, so a late start doesn't send three posts at once.
-export async function nextDue(now, isUp) {
-  for (const slot of SLOTS) {
-    const key = dayOf(slot, now);
-    const hours = (now - Date.parse(`${key}T00:00:00Z`)) / 3600000;
-    const [from, to] = DUE[slot];
-    if (hours >= from && hours < to && !await isUp(key, slot)) return slot;
-  }
-  return null;
+// ---- The daily run ----------------------------------------------------------------------
+
+// When a day's post goes out, in summer and winter time.
+export function dueAt(key, slot) {
+  const [hour, minute] = WHEN[slot];
+  const guess = Date.parse(`${key}T00:00:00Z`) + ((hour + 5) * 60 + minute) * MINUTE;
+  const there = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(guess));
+  return guess - (there - hour) * 60 * MINUTE;
+}
+// From its time until the next post's: anything Buffer has in between is this post.
+const nextDue = (key, slot) => (slot === 'evening' ? dueAt(addDays(key, 1), 'morning') : dueAt(key, SLOTS[SLOTS.indexOf(slot) + 1]));
+
+async function queue(buffer, key, slot, { text, image, card }, due) {
+  const name = `${key}-${slot}`;
+  if (image) return buffer.schedule({ text, due, assets: [{ image: { id: await buffer.upload(`${name}.jpg`, image.jpeg), metadata: { altText: image.alt } } }] });
+  const linkAttachment = { url: card, title: 'Daily people puzzle', description: 'Guess the mystery person in seven tries.' };
+  try { // the preview picture is a nice extra: post without it if it fails
+    const res = await fetch(`${SITE}/api/og${new URL(card).search}`);
+    if (!res.ok) throw new Error(`picture ${res.status}`);
+    linkAttachment.thumbnail = { id: await buffer.upload(`${name}.png`, Buffer.from(await res.arrayBuffer())) };
+  } catch (e) { console.log(`No preview picture: ${e.message}`); }
+  return buffer.schedule({ text, due, metadata: { bluesky: { linkAttachment } } });
 }
 
-// Is this post up, with its reply if it has one? A post with a picture always has one.
-export async function isPosted(key, slot, env) {
-  const api = 'https://public.api.bsky.app/xrpc'; // can be read without signing in
-  const { did } = await call(`com.atproto.identity.resolveHandle?handle=${env.BLUESKY_HANDLE.trim().replace(/^@/, '')}`, { api });
-  const get = (part) => call(`com.atproto.repo.getRecord?repo=${did}&collection=app.bsky.feed.post&rkey=${recordId(key, slot, part)}`, { api, missing: true });
-  const post = await get(0);
-  return Boolean(post && (post.value.embed?.$type !== 'app.bsky.embed.images' || await get(1)));
+// Returns a line about each post, and any problems. One bad post doesn't stop the
+// others. Never says what a coming post is about: logs are public.
+export async function daily(env, now = Date.now(), wait) {
+  const buffer = await connect(env.BUFFER_API_KEY, 'bluesky', env.BLUESKY_HANDLE.trim(), wait);
+  const bluesky = await signIn(env);
+  const data = gameData();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const done = [], problems = [];
+  const each = async (from, to, slots, job) => {
+    for (let n = from; n <= to; n++) for (const slot of slots) {
+      const key = addDays(today, n), name = `${key} ${slot}`;
+      const due = dueAt(key, slot), end = nextDue(key, slot);
+      const mine = buffer.posts.filter((p) => p.status !== 'draft' && Date.parse(p.dueAt) >= due && Date.parse(p.dueAt) < end);
+      const inBuffer = mine.find((p) => p.status !== 'error') ?? mine[0];
+      try {
+        const line = await job({ key, slot, due, end, inBuffer });
+        if (line) done.push(`${name}: ${line}`);
+      } catch (e) { problems.push(`${name}: ${e.message}`); }
+    }
+  };
+
+  await each(-ANSWER_DAYS, 0, SLOTS, async ({ key, slot, due, inBuffer }) => {
+    if (!inBuffer || due > now) return null;
+    if (inBuffer.status === 'error') {
+      if (due < now - 36 * 60 * MINUTE) return null; // said so yesterday
+      throw new Error('Bluesky refused the post');
+    }
+    if (due > now - 12 * 60 * MINUTE) return null; // people still have time to guess
+    const rkey = recordId(key, slot, 1);
+    if (bluesky.find(rkey)) return null;
+    const question = bluesky.find(inBuffer.externalLink?.split('/').pop() || '-');
+    if (!question) throw new Error('can\'t find the question on Bluesky, so its answer isn\'t up');
+    if (question.value.embed?.$type !== 'app.bsky.embed.images') return null; // a link to a puzzle has no answer
+    const { posts, problem } = await build(slot, key, due, env);
+    if (problem) throw new Error(`answer held back, ${problem}`);
+    if (posts[0].text !== question.value.text) throw new Error('the game\'s data changed since the question, so its answer isn\'t up');
+    const leak = postProblem(data, today, [posts[1]]);
+    if (leak) throw new Error(`answer held back, ${leak}`);
+    await bluesky.reply(question, posts[1], rkey);
+    return 'answer added';
+  });
+
+  await each(0, DAYS_AHEAD, SLOTS, async ({ key, slot, due, end, inBuffer }) => {
+    if (inBuffer || bluesky.find(recordId(key, slot, 0))) return 'already posted or queued'; // the second: posted by the old job
+    // A little late is fine. Hours late is not worth it: the next post is coming.
+    const at = Math.max(due, now + 5 * MINUTE);
+    if (at >= Math.min(end - 60 * MINUTE, due + 4 * 60 * MINUTE)) return null;
+    // Monday's may be last week's hardest puzzle, which is known only on Monday.
+    if (slot === 'evening' && key > today && isMonday(key)) return 'waits for the weekly stats';
+    const { posts, problem } = await build(slot, key, at, env);
+    if (problem) throw new Error(`held back, ${problem}`);
+    await queue(buffer, key, slot, posts[0], at);
+    return `queued for ${new Date(at).toISOString()}`;
+  });
+  return { done, problems };
 }
 
 // ---- Command line -----------------------------------------------------------------------
@@ -219,45 +265,41 @@ async function statsIssue(env) {
   return (await res.json()).find((i) => i.title.startsWith('Weekly stats:'));
 }
 
-// GitHub can start a job hours late: an evening post still belongs to the day it was planned for.
-const dayOf = (slot, now) => new Date(now - (slot === 'evening' ? 6 * 3600000 : 0)).toISOString().slice(0, 10);
+const isMonday = (key) => new Date(`${key}T00:00:00Z`).getUTCDay() === 1;
 
-export async function build(slot, now, env = {}) {
+// A day's post as it should read at that moment: the question, then its answer if it has one.
+export async function build(slot, key, at, env = {}) {
   const data = gameData();
-  const key = dayOf(slot, now);
   let posts;
   if (slot === 'morning') posts = morning(data, key);
-  else if (slot === 'midday') posts = await midday(key, now);
+  else if (slot === 'midday') posts = await midday(key, at);
   else {
     posts = await calendar(key);
-    if (!posts && new Date(`${key}T00:00:00Z`).getUTCDay() === 1) posts = hardest(await statsIssue(env).catch((e) => console.log(e.message)), key, now);
+    if (!posts && isMonday(key)) posts = hardest(await statsIssue(env).catch((e) => console.log(e.message)), key, at);
     posts ??= await evening(key);
   }
-  const problem = posts.problem ?? postProblem(data, key, posts);
-  return { key, posts, problem };
-}
-
-async function run(slot, dryRun) {
-  const { key, posts, problem } = await build(slot, Date.now(), process.env);
-  if (problem) console.log(`::warning::Skipped the ${slot} post for ${key}: ${problem}`);
-  else if (dryRun) for (const p of posts) console.log(`${p.text}\n${p.image ? `[picture: ${p.image.alt}]\n` : ''}`);
-  else await send(posts, key, slot, process.env);
-  return !problem;
+  return { posts, problem: posts.problem ?? postProblem(data, key, posts) };
 }
 
 async function main() {
-  const [slot, flag] = process.argv.slice(2);
-  if (slot !== 'auto' && !SLOTS.includes(slot)) throw new Error('Usage: node scripts/social.mjs auto|morning|midday|evening [--dry-run]');
-  const dryRun = flag === '--dry-run';
-  if (!dryRun && (!process.env.BLUESKY_HANDLE || !process.env.BLUESKY_APP_PASSWORD)) return console.log('::notice::Bluesky keys not set; skipping.');
-  if (slot !== 'auto') return run(slot, dryRun);
-  const skipped = new Set(); // a post held back by a check doesn't hold up the next one
-  for (;;) {
-    const due = await nextDue(Date.now(), (key, s) => skipped.has(s) || isPosted(key, s, process.env));
-    if (!due) return console.log('Nothing more is due right now.');
-    if (await run(due, dryRun)) return;
-    skipped.add(due);
+  const { env } = process;
+  if (process.argv.includes('--dry-run')) {
+    const key = new Date().toISOString().slice(0, 10);
+    for (const slot of SLOTS) {
+      const { posts, problem } = await build(slot, key, dueAt(key, slot), env);
+      console.log(`---- ${slot} ----`);
+      if (problem) console.log(`Held back: ${problem}`);
+      else for (const p of posts) console.log(`${p.text}\n${p.image ? `[picture: ${p.image.alt}]\n` : ''}`);
+    }
+    if (env.BUFFER_API_KEY) await connect(env.BUFFER_API_KEY, 'bluesky', env.BLUESKY_HANDLE.trim());
+    return console.log(env.BUFFER_API_KEY ? 'Buffer: the key works and the account is connected.' : 'BUFFER_API_KEY not set, so Buffer was not checked.');
   }
+  if (!env.BLUESKY_HANDLE || !env.BLUESKY_APP_PASSWORD || !env.BUFFER_API_KEY) return console.log('::notice::Bluesky or Buffer keys not set; skipping.');
+  const { done, problems } = await daily(env);
+  for (const line of done) console.log(line);
+  if (problems.length) throw new Error(problems.join('; '));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((e) => { console.log(`::error::Bluesky: ${e.message}`); process.exitCode = 1; });
+}

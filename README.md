@@ -94,7 +94,7 @@ These run on GitHub Actions. GitHub often starts them late, sometimes by hours.
 | `weekly-data.yml` | Sundays 07:00 | Rebuilds `people.json` and commits it to `main`. The only job that changes the live game. |
 | `weekly-stats.yml` | Sundays 23:41 | Opens an issue with the week's play stats. |
 | `reports-storage-check.yml` | Mondays 13:00 | Opens an issue if report storage is 80% full. |
-| `social-post.yml` | Daily 14:17, 18:17 and 22:47 | Posts to Bluesky. |
+| `social-post.yml` | Daily 11:47 | Queues the next Bluesky posts in Buffer and adds answers. |
 | `instagram-post.yml` | Daily 15:23 | Posts to Instagram. |
 | `daily-reminders.yml` | Every hour | Sends the reminders that are due (none yet, see "Daily reminders"). |
 
@@ -311,17 +311,19 @@ and never changes code or data.
 
 ## Bluesky posts
 
-`.github/workflows/social-post.yml` runs `scripts/social.mjs` and posts three
-times a day to [@peoplepuzzle.bsky.social](https://bsky.app/profile/peoplepuzzle.bsky.social):
+`.github/workflows/social-post.yml` runs `scripts/social.mjs` once a day. It
+queues posts in [Buffer](https://publish.buffer.com) up to two days ahead, and
+Buffer publishes three a day to [@peoplepuzzle.bsky.social](https://bsky.app/profile/peoplepuzzle.bsky.social):
 
-| From (UTC) | Post |
+| Eastern | Post |
 | --- | --- |
-| 14:00 | Today's three categories, with a link. |
-| 18:00 | One of yesterday's mystery people as a puzzle. The answer is in a reply. |
-| 22:30 | Three famous people born in the same year. The year is in a reply. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. On holidays and famous round birthdays, a question about that instead. |
+| 9:30 AM | Today's three categories, with a link. |
+| 1:00 PM | One of yesterday's mystery people as a puzzle. |
+| 5:30 PM | Three famous people born in the same year. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. On holidays and famous round birthdays, a question about that instead. |
 
-GitHub often starts timed runs hours late or skips them, so the job tries twice
-an hour and each run sends the next post that is due, if any.
+Buffer does the timing because GitHub starts timed runs hours late or skips them.
+Its free plan can't queue several posts with replies, so the next day's run adds
+the answers as replies, straight on Bluesky.
 
 The pictures come from `scripts/slides.mjs`, shared with Instagram. "Same year"
 picks its people in `scripts/same-year.mjs`, and special dates come from
@@ -331,15 +333,18 @@ changes the game or names a bonus round's answer.
 Nobody reviews posts first, so the script checks each one and skips it if it
 names one of today's answers, reveals a puzzle that's still being played, has
 facts that disagree, or is too long. Portraits are only used when Wikimedia
-Commons marks them public domain. Each post has a fixed id for its day and time,
-so a re-run can't post it twice.
+Commons marks them public domain. A post that Buffer already has for that time is
+never queued again. If someone's data changes after their post was queued, delete
+that post in Buffer and run the workflow again.
 
-It needs two repository secrets: `BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWORD`
-(an app password made in Bluesky's settings, not your real password).
+It needs three repository secrets: `BUFFER_API_KEY` (see "Instagram"),
+`BLUESKY_HANDLE`, and `BLUESKY_APP_PASSWORD` (an app password made in Bluesky's
+settings, not your real password). Bluesky must be connected on Buffer's
+[Channels page](https://publish.buffer.com/settings/channels).
 
-To stop posting, disable the workflow under **Actions → Bluesky: daily posts → ⋯**.
-To see a post without sending it, run the workflow by hand and leave "Really
-post it" unticked.
+To stop posting, disable the workflow under **Actions → Bluesky: daily posts → ⋯**
+and delete the queued posts in Buffer. To see today's posts without sending
+anything, run the workflow by hand with "Preview today's posts".
 
 ## Instagram
 
