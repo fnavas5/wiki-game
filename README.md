@@ -1,50 +1,60 @@
-# wiki-game
+# Daily people puzzle
 
-A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
-**proof of concept**: one game mode (people), English only, no accounts, no ads.
+A free daily game: guess the mystery person in seven tries. It's built with
+Wikidata and Wikipedia data. English only, no accounts, no ads.
+
+- **Play:** <https://wiki-game-swart.vercel.app>
+- **Follow:** [Bluesky](https://bsky.app/profile/peoplepuzzle.bsky.social) and
+  [Instagram](https://www.instagram.com/dailypeoplepuzzle/)
+- **Contact:** puzzlepeople9@gmail.com
 
 ## How the game works
 
-- Every day the player sees **three categories** of people (for example
-  "Athletes" or "Scientists and inventors") and picks **one**. That choice is
-  final for the day.
-- They have **7 guesses** to find the mystery person. Each guess is compared
-  with the answer on six facts: birth year, gender, citizenship, occupation,
-  living or dead, and how many Wikipedia language editions have an article.
-  Green is a match, yellow is close (birth or death year within 5 years), and
-  arrows point toward the answer: ← earlier / → later for years, ↑ more / ↓
-  fewer for languages.
-- **Hints**, only when the player asks. After **3** wrong guesses **Reveal
-  hint 1** unlocks (it flashes a few times) and shows the first line of the
-  person's Wikipedia article with the name, dates and bracketed parts blacked
-  out. It is fetched from Wikipedia's page-summary API when revealed (with an
-  `Api-User-Agent` header) and saved; if that fails, the short description is
-  shown instead. After **5** wrong guesses **Reveal hint 2**, the last one,
-  shows a blurred photo. The photo stays blurred until the game ends.
-- **This is too hard. I quit:** pressed twice ("Are you sure?" first) it reveals the answer. After
-  90 seconds without a new guess the game asks "Is this one too hard?".
-  Quitting scores 0 points, ends the win streak, and opens the report form
-  pre-filled with "This was too hard" (report kind `too-hard`).
-- **Bonus round** (`?bonus=1`): an optional extra puzzle every day, linked
-  under the categories and from the result. 10 guesses, points `11 − guesses`
-  times the multiplier. Weekdays have a theme (Musicians Monday, Sports
-  Tuesday, Writers' Wednesday, Thinkers' Thursday, Film Friday) using that
-  category's people and multiplier. Saturday and Sunday have the **Weekend
-  challenge**: the least-viewed quarter of all people, ×4. Bonus points add to
-  the total, but bonus games aren't daily wins and don't touch the streak. The
-  answer comes from the formula in `daily.js` (not the locked schedule yet) and
-  is never one of that day's three regular answers.
-- **Points** for a win are `8 − guesses used` (7 down to 1), multiplied by the
-  category's difficulty: easy ×1, medium ×2, hard ×3.
-- A **Leaderboard** tab shows **made-up placeholder players** for now, with
-  the player's own points slotted in. There are no accounts or shared scores
-  yet; rethink identity and score collection before making it real.
-- **Badges** (12, listed in `BADGES` in `game.js`) are earned for things like
-  a first-guess win, a win without hints, a Hard category win, all three of a
-  day's categories, or 3/7/30-day streaks. They show on the Your stats tab, and
-  new ones appear in the result box. Past-puzzle games don't count.
-- Progress, points, streaks and badges are saved in the player's browser
-  (`localStorage`). Nothing is sent to a server.
+- Every day has **three categories** of people (for example "Movie stars" or
+  "Scientists and inventors"): one Easy, one Medium and one Hard. The player
+  picks **one**, and that first pick is the one that counts for the streak. Once
+  it's finished, they can play the other two for more points. There are 21
+  categories in all.
+- They have **7 guesses**. Each guess is compared with the answer on birth year,
+  gender, main citizenship, occupation, living or dead, number of awards, and
+  how many Wikipedia language editions have an article. Sports categories also
+  compare height when the answer's is known.
+- **Green** is a match and **yellow** is close, such as a birth year within 5
+  years or a citizenship on the same continent. Tapping a yellow tile says how
+  close. Arrows point toward the answer: ← earlier / → later for years, ↑ more /
+  ↓ fewer for numbers.
+- **Clues** are only shown when the player buys one. After **3** wrong guesses
+  they can buy the first line of the person's Wikipedia article with the name
+  blacked out, or facts that depend on the category, such as a film, a team or an
+  album. After **5** they can also buy a blurred photo.
+- **Points** for a win are `8 − guesses used`, minus 1 for each clue, but never
+  less than 1. That is multiplied by the difficulty: Easy ×1, Medium ×2, Hard ×3.
+- **This is too hard. I quit:** pressed twice, it reveals the answer. After 90
+  seconds without a new guess the game asks "Is this one too hard?". Quitting
+  scores 0 points, ends the win streak if it was the first pick, and opens the
+  report form pre-filled with "This was too hard".
+- **Bonus rounds** are optional extra puzzles with 10 guesses, so points start
+  from `11 − guesses used`. They add to the total but don't touch the streak.
+  - The **themed round** (`?bonus=1`) is Musicians Monday, Sports Tuesday,
+    Writers' Wednesday, Thinkers' Thursday or Film Friday. Weekends have **In the
+    news** (×2): people whose Wikipedia pages got far more visits than usual the
+    week before. Some holidays swap in their own theme (`public/themes.js`).
+  - **Born on this day** (`?bonus=born`, ×2) has a mystery person born on today's
+    date.
+- **Past puzzles** can be replayed for fun, without points or streaks.
+- **Challenge a friend** makes a link to the same puzzle and compares who needed
+  fewer guesses. The result travels in the link, so no account is needed.
+- **Badges** (12, listed in `BADGES` in `game.js`) are earned for things like a
+  first-guess win, a Hard category win, or 3/7/30-day streaks.
+- New players get a short tour, and the game can be added to a phone's home
+  screen.
+- Guesses, points, streaks and badges are saved only in the player's browser
+  (`localStorage`). What does reach a server is anonymous play counts (see "Play
+  stats"), problem reports, and reminder sign-ups.
+- The **leaderboard is hidden**. Its code is still there, but its players and
+  numbers are made-up placeholders. With no accounts there are no shared scores,
+  so the approach needs rethinking first
+  ([issue 16](https://github.com/fnavas5/wiki-game/issues/16)).
 
 ## What's in the repository
 
@@ -52,23 +62,41 @@ A daily people-guessing puzzle built with Wikidata and Wikipedia data. This is a
 | --- | --- |
 | `public/` | The whole website. These files are what gets hosted. |
 | `public/index.html`, `style.css`, `game.js` | The page, its wiki-style look, and the game logic. |
-| `api/preview.js`, `api/og.js` | Link previews for shared links: the tags and the picture (see below). |
+| `public/daily.js`, `public/themes.js` | Which puzzle belongs to which day, and the holiday and birthday bonus rounds. |
+| `public/tour.js`, `public/sw.js` | The tour for new players, and the service worker (home screen, offline, reminders). |
+| `api/preview.js`, `api/og.js`, `middleware.js` | Link previews for shared links: the tags and the picture (see below). |
+| `api/pages.js` | Plain pages for search engines and sharing: past answers (`/puzzles`, `/puzzle/<date>`), `/category/<id>` and the sitemap. A day's answers appear only once that day is over everywhere. |
 | `public/data/people.json` | The people and categories the game uses. Made by the build script. |
 | `scripts/categories.mjs` | The list of categories and which Wikidata occupations belong to each. |
-| `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. |
+| `scripts/build-people.mjs` | Downloads people from Wikidata, ranks them by popularity, and writes `people.json`. It uses most of the other files in `scripts/`. |
+| `scripts/schedule.mjs`, `scripts/holidays.mjs` | Pick each day's answers ahead of time, and keep politicians and controversial people off big holidays. |
 | `api/report.js` | Saves "Report a problem" messages from players, and shows them to you. Runs on Vercel. |
+| `api/push.js` | Daily reminder sign-ups and sending (not working yet, see "Daily reminders"). Runs on Vercel. |
 | `api/stats.js` | Counts anonymous play stats (time between guesses, guesses before quitting) and shows medians and modes to you. Runs on Vercel. |
 | `scripts/weekly-stats.mjs` | Writes the weekly play-stats summary (run by `.github/workflows/weekly-stats.yml`). |
 | `scripts/instagram.mjs`, `scripts/slides.mjs`, `scripts/slide-words.mjs` | The daily Instagram post: sends it, draws its pictures, and picks the words (see "Instagram"). |
-| `scripts/social.mjs`, `scripts/same-year.mjs` | Writes, checks and sends the Bluesky posts (see "Bluesky posts"). |
+| `scripts/social.mjs`, `scripts/same-year.mjs`, `scripts/calendar.mjs` | Writes, checks and sends the Bluesky posts (see "Bluesky posts"). |
 | `public/widget.html`, `public/embed.html`, `api/today.js` | The small card other sites can paste in (`/widget`), the page that gives them the code (`/embed`), and the tiny list of today's categories the card reads. |
-| `vercel.json` | Tells Vercel to serve the `public/` folder. |
+| `vercel.json` | Tells Vercel to serve the `public/` folder, and which addresses `api/pages.js` answers. |
+| `.github/workflows/` | The timed jobs (next section). |
 
-During a game the live site only calls Wikipedia if the player reveals hint 1
-(the article's first line). Photos are loaded from Wikimedia Commons, and once a
-game ends the "Did you know?" fact is fetched from Wikipedia's public
-page-summary API (with an `Api-User-Agent` header naming the game). The one server-side piece is `api/report.js`, for problem
-reports.
+During a game the live site only calls Wikipedia if the player buys the first-line
+clue. Photos are loaded from Wikimedia Commons, and once a game ends the "Did you
+know?" fact is fetched from Wikipedia's public page-summary API (with an
+`Api-User-Agent` header naming the game).
+
+## Timed jobs
+
+These run on GitHub Actions. GitHub often starts them late, sometimes by hours.
+
+| Job | Planned time (UTC) | What it does |
+| --- | --- | --- |
+| `weekly-data.yml` | Sundays 07:00 | Rebuilds `people.json` and commits it to `main`. The only job that changes the live game. |
+| `weekly-stats.yml` | Sundays 23:41 | Opens an issue with the week's play stats. |
+| `reports-storage-check.yml` | Mondays 13:00 | Opens an issue if report storage is 80% full. |
+| `social-post.yml` | Daily 14:17, 18:17 and 22:47 | Posts to Bluesky. |
+| `instagram-post.yml` | Daily 15:23 | Posts to Instagram. |
+| `daily-reminders.yml` | Every hour | Sends the reminders that are due (none yet, see "Daily reminders"). |
 
 ## Refreshing the data
 
@@ -79,18 +107,25 @@ Then, in a terminal, inside this folder:
 npm run build-data
 ```
 
-It takes about 5–15 minutes. What it does:
+A full build looks at about 20,000 people and takes hours, so the weekly job
+below normally does it for you. What it does:
 
 1. Asks Wikidata for people (`P31 = Q5`) with each occupation listed in
-   `scripts/categories.mjs` who have articles in at least 40 Wikipedia language
-   editions.
-2. Fetches the facts the game compares, plus a photo and description.
-3. Ranks people by English Wikipedia page views over the last 12 months. If the
-   page views API refuses (it limits busy cloud servers), it ranks by the number
-   of language editions instead. `people.json` records which was used in
-   `popularityMeasure`.
-4. Keeps the top 25% of each category (between 60 and 250 people) and sets each
-   category's difficulty from its median popularity.
+   `scripts/categories.mjs` who have articles in enough Wikipedia language
+   editions (10 to 40, depending on the category).
+2. Fetches the facts the game compares, plus a photo, a description and clues.
+3. Ranks people by English Wikipedia page views on a typical day (the median of
+   the last 365 days, so a week in the news doesn't make someone look famous). If
+   the page views API refuses, it ranks by the number of language editions
+   instead. `people.json` records which was used in `popularityMeasure`.
+4. Keeps the most viewed people in each category as possible answers: the top 25%
+   (between 60 and 250 people), or more where `scripts/categories.mjs` sets its
+   own number. Many categories also list extra people who can be typed as guesses
+   but are never the answer.
+5. Gives each possible answer a difficulty, Easy, Medium or Hard, from how much
+   they are looked up. A category's label for the day comes from that day's
+   answer.
+6. Adds new days to the answer schedule.
 
 Settings such as the 25% cut and the difficulty thresholds are at the top of
 `scripts/build-people.mjs`. To add or change a category, edit
@@ -120,39 +155,27 @@ pageviews for the 365 days up to the day before. If the data changed, it commits
   category for 90 days. `node scripts/schedule.mjs` tops up the schedule
   without a full rebuild.
 
-### Getting real pageviews by hand (step by step, on a Mac)
+### Rebuilding on your own computer
 
-The data file in the repository was built on a cloud server that the Wikimedia
-Pageviews API turned away, so it ranks people by language-edition count. Your
-own computer's internet connection should be allowed. To rebuild with real
-pageviews:
+Only needed if the weekly job keeps failing.
 
-1. Install Node.js: go to <https://nodejs.org/>, download the **LTS** installer
-   for macOS, and run it.
-2. Get the code. Open the **Terminal** app and run these lines one at a time:
+1. Install Node.js from <https://nodejs.org/> (the **LTS** installer).
+2. In a terminal, get the code and start a branch:
    ```sh
-   cd ~/dev
    git clone https://github.com/fnavas5/wiki-game.git
    cd wiki-game
+   git checkout -b data-rebuild
    ```
-   (To work on a pull request's branch before it's merged, also run
-   `git checkout <branch-name>`.)
-3. Build the data:
-   ```sh
-   npm run build-data
-   ```
-   Watch for the line `Getting pageviews for … people`. If it finishes without
-   saying "Pageviews API is not answering", you have real pageviews. It takes
-   about 15–25 minutes because it politely asks for one person at a time.
-4. Check the result: `grep -o '"popularityMeasure":"[a-z]*"' public/data/people.json`
-   should print `"popularityMeasure":"pageviews"`.
-5. Save it to GitHub:
+3. Run `REQUIRE_PAGEVIEWS=1 npm run build-data`. It asks for pageviews slowly on
+   purpose and can take several hours. If it stops, run it again: saved pageviews
+   are reused. With `REQUIRE_PAGEVIEWS=1` it writes nothing unless it got real
+   pageviews.
+4. Save it to GitHub, then open a pull request from the branch:
    ```sh
    git add public/data/people.json
-   git commit -m "Rebuild people data with pageviews"
-   git push
+   git commit -m "Rebuild people data"
+   git push -u origin data-rebuild
    ```
-   Vercel picks up the change and updates the site.
 
 If you are re-running only to tune settings, `USE_CACHE=1 npm run build-data`
 reuses the last Wikidata download (saved in `.cache/`) and only redoes the
@@ -160,8 +183,11 @@ ranking.
 
 ## Daily reminders (push notifications)
 
-After a finished daily game, players can turn on a reminder at an hour they
-pick. On iPhone and iPad this only works once the game is on the home screen
+**Built, but not working yet:** the two keys in step 1 haven't been added in
+Vercel, so nobody can sign up.
+
+After a finished daily game, players will be able to turn on a reminder at an
+hour they pick. On iPhone and iPad this only works once the game is on the home screen
 (iOS 16.4 or later). `api/push.js` stores each device's push address, time
 zone and hour in the same Upstash Redis database as reports;
 `.github/workflows/daily-reminders.yml` calls it every hour to send the ones
@@ -178,6 +204,8 @@ Setup, once:
    from the reports storage check.
 
 Until the keys are set, the reminder box shows an error and nothing is stored.
+The hourly job has also been starting hours late on GitHub, so reminders could
+arrive late even with the keys in place.
 
 ## Collecting problem reports
 
@@ -276,8 +304,8 @@ Archive replays aren't counted there.
 
 **Weekly summary.** Every Sunday at 23:41 UTC, `.github/workflows/weekly-stats.yml`
 runs `scripts/weekly-stats.mjs` and opens an issue "Weekly stats: …" with the
-week's games, win rates, hardest and easiest puzzle, where players quit, and a
-spoiler-free line ready to post. It closes the previous week's issue. It uses
+week's games, win rates, hardest and easiest puzzle, where players quit, and, if a
+puzzle was really hard, a spoiler-free line that Monday's Bluesky post uses. It closes the previous week's issue. It uses
 the same `SITE_URL` and `REPORTS_KEY` repository secrets as the reports check,
 and never changes code or data.
 
@@ -346,7 +374,7 @@ an `<iframe>` code for `/widget`, a small card with today's three categories
 (light or dark) that opens the game in a new tab. Newsletters can't run
 iframes, so the same page also gives a plain HTML or text link with that day's
 categories. The card reads `/api/today` (category names only, never answers;
-cached for an hour) instead of the 3.5 MB `people.json`. Links carry
+cached for an hour) instead of the full `people.json` (about 7.5 MB). Links carry
 `?ref=embed` or `?ref=newsletter`, which the game ignores but Vercel Analytics
 can count.
 
@@ -395,9 +423,7 @@ try changes before merging. You can add your own domain later under
 
 ## Not in this version yet
 
-- Proper topic categories built from Wikidata classes (the "deeper category
-  conversation" still to come), with difficulty from page views.
+- Working daily reminders (built, waiting for keys).
+- Accounts and a real leaderboard ([issue 16](https://github.com/fnavas5/wiki-game/issues/16)).
+- Advertising ([issue 7](https://github.com/fnavas5/wiki-game/issues/7)).
 - Other languages.
-- Accounts and server-side leaderboards.
-- Advertising.
-- A name for the game.
