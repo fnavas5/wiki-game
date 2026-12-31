@@ -19,6 +19,8 @@
 // checked here first and skipped if a check fails.
 
 import { fileURLToPath } from 'node:url';
+import { ImageResponse } from '@vercel/og';
+import { previewImage } from '../api/og.js';
 import { dailyPuzzle, puzzleNumber } from '../public/daily.js';
 import { connect } from './buffer.mjs';
 import { addDays, canShow } from './slide-words.mjs';
@@ -185,15 +187,19 @@ export function dueAt(key, slot) {
 // From its time until the next post's: anything Buffer has in between is this post.
 const nextDue = (key, slot) => (slot === 'evening' ? dueAt(addDays(key, 1), 'morning') : dueAt(key, SLOTS[SLOTS.indexOf(slot) + 1]));
 
+// The site's own link picture. Drawn here because the site shows today's puzzle
+// when asked for a day that hasn't come yet.
+export async function cardPicture(day, today) {
+  const categories = dailyPuzzle(gameData(), day).map((x) => x.category);
+  const image = new ImageResponse(previewImage({ key: day, today, number: puzzleNumber(day), categories }), { width: 1200, height: 630 });
+  return Buffer.from(await image.arrayBuffer());
+}
+
 async function queue(buffer, key, slot, { text, image, card }, due) {
   const name = `${key}-${slot}`;
   if (image) return buffer.schedule({ text, due, assets: [{ image: { id: await buffer.upload(`${name}.jpg`, image.jpeg), metadata: { altText: image.alt } } }] });
   const linkAttachment = { url: card, title: 'Daily people puzzle', description: 'Guess the mystery person in seven tries.' };
-  try { // the preview picture is a nice extra: post without it if it fails
-    const res = await fetch(`${SITE}/api/og${new URL(card).search}`);
-    if (!res.ok) throw new Error(`picture ${res.status}`);
-    linkAttachment.thumbnail = { id: await buffer.upload(`${name}.png`, Buffer.from(await res.arrayBuffer())) };
-  } catch (e) { console.log(`No preview picture: ${e.message}`); }
+  linkAttachment.thumbnail = { id: await buffer.upload(`${name}.png`, await cardPicture(new URL(card).searchParams.get('day'), key)) };
   return buffer.schedule({ text, due, metadata: { bluesky: { linkAttachment } } });
 }
 
