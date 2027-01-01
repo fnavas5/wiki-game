@@ -7,6 +7,9 @@
 // Buffer does the timing because GitHub starts timed runs hours late or skips them.
 // With three days queued, a late or skipped run doesn't matter.
 //
+// Most days have an extra post from extras.mjs (trivia, a quote to finish, on this
+// day, two truths and a lie). The other days show the last puzzle's answer.
+//
 // Francisco said posts can go out without his approval (28 December 2026), so the
 // checks are done here instead: slide-words.mjs holds a post back if it would
 // name an answer people can still play for or if the facts don't add up, and
@@ -20,7 +23,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { addDays, canShow } from './slide-words.mjs';
-import { dailyPost, dailySlides } from './slides.mjs';
+import { instagramPostFor, instagramSlides } from './extra-slides.mjs';
 
 const ACCOUNT = 'dailypeoplepuzzle'; // never post to any other account
 const API = 'https://api.buffer.com';
@@ -136,7 +139,7 @@ export async function connect(key, wait = sleep) {
 
 // Queues what's missing. Returns a line about each day, and any problems. One bad
 // day doesn't stop the others. Never says who a coming post is about: logs are public.
-export async function fillQueue({ key, now = Date.now(), wait = sleep, draw = dailySlides }) {
+export async function fillQueue({ key, now = Date.now(), wait = sleep, draw = instagramSlides }) {
   const buffer = await connect(key, wait);
   const today = new Date(now).toISOString().slice(0, 10);
   const done = [], problems = [];
@@ -144,7 +147,7 @@ export async function fillQueue({ key, now = Date.now(), wait = sleep, draw = da
     const day = addDays(today, n);
     const due = dueAt(day);
     try {
-      const { post, problem } = dailyPost(day, due);
+      const { post, problem } = instagramPostFor(day, due);
       if (n < 0) {
         if (post && buffer.failed(post.number)) throw new Error('Instagram refused the post');
         continue;
@@ -175,9 +178,10 @@ async function main() {
     return;
   }
   const day = process.env.TODAY || new Date().toISOString().slice(0, 10);
-  const { slides, caption, source, post, problem } = await dailySlides(day);
+  const { slides, caption, source, post, problem } = await instagramSlides(day);
   if (problem) throw new Error(`held back, ${problem}`);
-  console.log(source ? `Portrait: ${source}` : 'No portrait: the reveal shows the name only.');
+  if (post.kind) console.log(`An extra post, kind: ${post.kind}`);
+  else console.log(source ? `Portrait: ${source}` : 'No portrait: the reveal shows the name only.');
   await mkdir('preview', { recursive: true });
   for (const [i, { jpeg }] of slides.entries()) await writeFile(`preview/${day}-${i + 1}.jpg`, jpeg);
   console.log(`Would post ${slides.length} pictures (saved in preview/) with:\n\n${caption}\n`);
