@@ -1,7 +1,9 @@
 // Bluesky posts for @peoplepuzzle.bsky.social, up to three a day:
 //
 //   morning   today's three categories, with a link
-//   midday    one of yesterday's mystery people as a puzzle, the answer in a reply the next day
+//   midday    the day's extra from extras.mjs (trivia, a quote to finish, on this day,
+//             two truths and a lie, two lives). On days without one, one of
+//             yesterday's mystery people as a puzzle. The answer in a reply the next day
 //   evening   on a holiday or a famous round birthday, a question about it, the
 //             answer in a reply the next day (calendar.mjs). On other Mondays, last week's
 //             hardest puzzle, if one was really hard. Otherwise three people born
@@ -20,15 +22,19 @@
 
 import { fileURLToPath } from 'node:url';
 import { ImageResponse } from '@vercel/og';
+import sharp from 'sharp';
 import { previewImage } from '../api/og.js';
 import { dailyPuzzle, puzzleNumber } from '../public/daily.js';
 import { connect } from './buffer.mjs';
+import { drawExtra } from './extra-slides.mjs';
+import { article, EXTRAS, extraFor, LETTERS } from './extras.mjs';
 import { addDays, canShow } from './slide-words.mjs';
 import { calendarSlides, dailySlides, gameData, sameYearSlides } from './slides.mjs';
 
 const SITE = 'https://wiki-game-swart.vercel.app';
 const API = 'https://bsky.social/xrpc';
 const COLLECTION = 'app.bsky.feed.post';
+const MAX_PICTURE = 950000; // bytes, a little under what Bluesky allows
 const LIMIT = 300; // characters Bluesky allows
 const HARD = 60; // "only X% solved it" needs fewer than this share of winners
 // Eastern time. Midday must be after noon UTC, when yesterday is over everywhere on Earth.
@@ -58,7 +64,40 @@ export function morning(data, key) {
   return [{ text: `${turn(OPENERS, key)(puzzleNumber(key))}\n\n${lines.join('\n')}\n\n${link}`, card: link }];
 }
 
-export async function midday(key, now) {
+// The day's extra, the same one Instagram has that day. The article's name can
+// give the answer away, so the source comes with the answer.
+const LATER = 'Answer and Wikipedia source here tomorrow.';
+export const extraQuestion = (x) => ({
+  question: () => `${x.q}\n\nReply with your guess.`,
+  quote: () => `Finish the quote: ${LETTERS[0]}) ${x.options[0]}, ${LETTERS[1]}) ${x.options[1]} or ${LETTERS[2]}) ${x.options[2]}?\n\nReply with A, B or C.`,
+  date: () => `On this day in ${x.year}: ${x.q}\n\nReply with your guess.`,
+  lie: () => `Two truths and a lie about ${x.name}. Which one is the lie?\n\nReply with 1, 2 or 3.`,
+  met: () => `${x.people[0].name} and ${x.people[1].name}: were they ever alive at the same time?\n\nReply yes or no.`,
+}[x.kind]() + ` ${LATER}`);
+export function extraAnswer(x) {
+  const answer = {
+    question: () => x.a, date: () => x.a, met: () => x.a,
+    quote: () => `${LETTERS[x.right]}) ${x.options[x.right]}`,
+    lie: () => `Number ${x.lie + 1} is the lie`,
+  }[x.kind]();
+  return `${/[.!?]$/.test(answer) ? answer : `${answer}.`}\n\nSource: Wikipedia, CC BY-SA 4.0\n${x.from.map(article).join('\n')}\n\nToday's mystery people: ${SITE}`;
+}
+async function extra(x) {
+  const { slides } = await drawExtra({ ...x, footer: 'Answer here tomorrow' });
+  const images = await Promise.all(slides.map(async ({ jpeg, alt }) => {
+    let small = jpeg; // full-page portraits can be over Bluesky's limit
+    for (let quality = 85; small.length > MAX_PICTURE && quality > 40; quality -= 10) small = await sharp(jpeg).jpeg({ quality }).toBuffer();
+    return { jpeg: small, alt };
+  }));
+  return [{ text: extraQuestion(x), image: images[0] }, { text: extraAnswer(x), image: images[1] }];
+}
+
+// `asked` is the question that went out, when this is for its answer. It settles
+// which post it was: an extra can drop out later, if someone in it joins the game.
+export async function midday(key, now, asked) {
+  const data = gameData();
+  const planned = EXTRAS[key] && { ...EXTRAS[key], key, number: puzzleNumber(key), today: dailyPuzzle(data, key) };
+  if (planned && (asked ? extraQuestion(planned) === asked : extraFor(data, key))) return extra(planned);
   const { slides, post, problem } = await dailySlides(key, { now });
   if (problem) return { problem };
   const ask = post.cover === 'board'
@@ -122,7 +161,7 @@ export function postProblem(data, key, posts) {
     if (size > LIMIT) return `a text is ${size} characters and Bluesky allows ${LIMIT}`;
     if (/undefined|null|NaN/.test(text)) return 'a text has a gap in it';
     if (playable.some((name) => new RegExp(`(^|\\P{L})${escape(name)}($|\\P{L})`, 'iu').test(`${text} ${image?.alt ?? ''}`))) return 'it names one of today\'s answers';
-    if (image && (!image.alt || image.jpeg.length > 950000)) return 'a picture is too big or has no description';
+    if (image && (!image.alt || image.jpeg.length > MAX_PICTURE)) return 'a picture is too big or has no description';
   }
   return null;
 }
@@ -236,7 +275,7 @@ export async function daily(env, now = Date.now(), wait) {
     const question = bluesky.find(inBuffer.externalLink?.split('/').pop() || '-');
     if (!question) throw new Error('can\'t find the question on Bluesky, so its answer isn\'t up');
     if (question.value.embed?.$type !== 'app.bsky.embed.images') return null; // a link to a puzzle has no answer
-    const { posts, problem } = await build(slot, key, due, env);
+    const { posts, problem } = await build(slot, key, due, env, question.value.text);
     if (problem) throw new Error(`answer held back, ${problem}`);
     if (posts[0].text !== question.value.text) throw new Error('the game\'s data changed since the question, so its answer isn\'t up');
     const leak = postProblem(data, today, [posts[1]]);
@@ -274,11 +313,11 @@ async function statsIssue(env) {
 const isMonday = (key) => new Date(`${key}T00:00:00Z`).getUTCDay() === 1;
 
 // A day's post as it should read at that moment: the question, then its answer if it has one.
-export async function build(slot, key, at, env = {}) {
+export async function build(slot, key, at, env = {}, asked) {
   const data = gameData();
   let posts;
   if (slot === 'morning') posts = morning(data, key);
-  else if (slot === 'midday') posts = await midday(key, at);
+  else if (slot === 'midday') posts = await midday(key, at, asked);
   else {
     posts = await calendar(key);
     if (!posts && isMonday(key)) posts = hardest(await statsIssue(env).catch((e) => console.log(e.message)), key, at);

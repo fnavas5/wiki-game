@@ -5,6 +5,8 @@ import { credit, dateOf, extraAlts, extraCaption, extraFor, filled } from './ext
 import { C, col, dailyPost, dailySlides, fit, gameData, h, H, img, label, portrait, serif, slide, toJpeg, W } from './slides.mjs';
 
 const SWIPE = 'Swipe for the answer →';
+// Bluesky can't swipe, so it sets its own footer for the question.
+const next = (x, words = SWIPE) => x.footer ?? words;
 const MORE = 'New puzzles every day';
 const green = { background: C.green, color: '#fff' };
 const yellow = { background: C.yellow };
@@ -18,11 +20,11 @@ const size = (text, steps) => steps.find(([n]) => text.length <= n)?.[1] ?? step
 // A portrait across the whole slide, with the question on a card over it.
 function questionSlide(x, picture) {
   const q = serif(size(x.q, [[50, 96], [75, 84], [200, 74]]), { lineHeight: 1.12 }, x.q);
-  if (!picture) return slide(yellow, SWIPE, serif(560, { lineHeight: 0.8, marginTop: 10, marginLeft: -14 }, '?'), h({ marginTop: 90 }, q));
+  if (!picture) return slide(yellow, next(x), serif(560, { lineHeight: 0.8, marginTop: 10, marginLeft: -14 }, '?'), h({ marginTop: 90 }, q));
   return h({ width: W, height: H, position: 'relative', fontFamily: 'Inter', fontWeight: 500, fontSize: 32, color: C.ink },
     img(picture, W, H, { position: 'absolute', top: 0, left: 0 }),
     h({ ...col, position: 'absolute', left: 0, bottom: 0, width: 996, background: C.yellow, padding: '56px 84px 60px' },
-      q, h({ marginTop: 40 }, SWIPE)));
+      q, h({ marginTop: 40 }, next(x))));
 }
 const answerSlide = (x) => slide(green, MORE, body(x.q),
   serif(size(x.a, [[9, 210], [15, 172], [40, 150]]), { marginTop: 64, lineHeight: 1 }, x.a),
@@ -36,7 +38,7 @@ function quoteParts(x, blank) {
 }
 function quoteSlide(x) {
   const big = size(x.quote, [[70, 104], [100, 84], [200, 70]]);
-  return slide({ background: C.ink, color: '#fff' }, SWIPE, label('Finish the quote'),
+  return slide({ background: C.ink, color: '#fff' }, next(x), label('Finish the quote'),
     serif(big, { flexWrap: 'wrap', columnGap: big * 0.24, marginTop: 44, lineHeight: 1.18 }, quoteParts(x, h({ width: big * 2.6, height: big * 0.78, background: C.yellow }))),
     gap(),
     h({ ...col, marginBottom: 56 }, x.options.map((o, i) => h({ alignItems: 'center', borderTop: '2px solid #ffffff55', padding: '22px 0' },
@@ -53,7 +55,7 @@ function quoteAnswerSlide(x, picture) {
 
 // A tear-off calendar page.
 function dateSlide(x) {
-  return slide(green, SWIPE,
+  return slide(green, next(x),
     h({ ...col, width: 912, background: '#fff', color: C.ink, alignItems: 'center' },
       h({ width: 912, background: C.yellow, padding: '18px 0', justifyContent: 'center', fontSize: 50, fontWeight: 600 }, dateOf(x.key, { month: 'long' })),
       serif(400, { lineHeight: 1, letterSpacing: -16, marginTop: -4 }, dateOf(x.key, { day: 'numeric' })),
@@ -69,7 +71,7 @@ function dateAnswerSlide(x, picture) {
 
 // Three numbered statements beside each other's numbers, then the lie marked.
 function lieSlide(x, picture) {
-  return slide({}, 'Which one? Swipe →',
+  return slide({}, next(x, 'Which one? Swipe →'),
     h({ alignItems: 'center', gap: 40 }, ...(picture ? [img(picture, 250, 300)] : []),
       h({ ...col, width: picture ? 620 : 912 }, serif(fit(x.name.split(' ').reduce((a, b) => (b.length > a.length ? b : a)), 104, picture ? 600 : 912), { lineHeight: 1.02 }, x.name),
         h({ fontSize: 38, fontWeight: 600, marginTop: 20 }, 'Two truths and a lie'))),
@@ -94,7 +96,7 @@ function metSlide(x, pictures) {
   const half = (p, picture, background, color) => h({ ...col, width: W / 2, height: 810, background, color },
     picture ? img(picture, W / 2, 660) : h({ height: 660, width: W / 2, alignItems: 'center', justifyContent: 'center' }, serif(400, {}, p.name.split(' ').at(-1)[0])),
     h({ height: 150, alignItems: 'center', padding: '0 36px' }, serif(fit(p.name, 72, 468), { whiteSpace: 'nowrap' }, p.name)));
-  return slide({ padding: '0 84px 72px' }, 'Yes or no? Swipe →',
+  return slide({ padding: '0 84px 72px' }, next(x, 'Yes or no? Swipe →'),
     h({ marginLeft: -84, width: W }, half(x.people[0], pictures[0], C.green, '#fff'), half(x.people[1], pictures[1], C.yellow, C.ink)),
     serif(96, { marginTop: 56, lineHeight: 1.08 }, 'Were they ever alive at the same time?'));
 }

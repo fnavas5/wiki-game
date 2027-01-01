@@ -134,7 +134,7 @@ export const EXTRAS = {
     truth: 'Fewer than 25 major works are thought to be his, and some are unfinished.' },
 };
 
-const article = (title) => `https://en.wikipedia.org/wiki/${title.replace(/ /g, '_').replace(/'/g, '%27')}`;
+export const article = (title) => `https://en.wikipedia.org/wiki/${title.replace(/ /g, '_').replace(/'/g, '%27')}`;
 const shown = (title) => (title === 'IPhone (1st generation)' ? 'iPhone (1st generation)' : title);
 export const credit = (x) => `From the Wikipedia article${x.from.length > 1 ? 's' : ''} ${x.from.map((t) => `“${shown(t)}”`).join(' and ')}, CC BY-SA 4.0`;
 export const dateOf = (key, options) => new Date(`${key}T00:00:00Z`).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
@@ -151,7 +151,7 @@ export function extraFor(data, key) {
   return { ...x, key, number: puzzleNumber(key), today: dailyPuzzle(data, key) };
 }
 
-const LETTERS = ['A', 'B', 'C'];
+export const LETTERS = ['A', 'B', 'C'];
 const opening = (x) => ({
   question: () => `${x.q}\n\nComment your guess before you swipe.`,
   quote: () => `Finish the quote: ${x.options.map((o, i) => `${LETTERS[i]}) ${o}`).join(', ')}?\n\nComment A, B or C before you swipe.`,
