@@ -151,6 +151,7 @@ export const CITIZENSHIP_FIXES = {
   Q245207: ["Spain", "Europe"], // Florentino Pérez ("Cerrillo")
   Q334147: ["Italy", "Europe"], // Julius Evola ("Apodaca")
   Q106078330: ["United Kingdom", "Europe"], // Central Cee ("English people")
+  Q163564: ["Serbia", "Europe"], // Nemanja Vidić (Serbia plus "Nemanja Žunić", a person)
 };
 export function fixCitizenships(people, countryContinents) {
   for (const [id, [country, continent]] of Object.entries(CITIZENSHIP_FIXES)) {
