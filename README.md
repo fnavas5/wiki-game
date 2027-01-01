@@ -318,12 +318,14 @@ Buffer publishes three a day to [@peoplepuzzle.bsky.social](https://bsky.app/pro
 | Eastern | Post |
 | --- | --- |
 | 9:30 AM | Today's three categories, with a link. |
-| 1:00 PM | One of yesterday's mystery people as a puzzle. |
+| 1:00 PM | The day's extra from `scripts/extras.mjs`, the same one as on Instagram: trivia, a quote to finish, on this day, two truths and a lie, or two lives. On days without one, yesterday's mystery person as a puzzle. |
 | 5:30 PM | Three famous people born in the same year. On Mondays, last week's hardest puzzle instead, if fewer than 60% solved it. On holidays and famous round birthdays, a question about that instead. |
 
 Buffer does the timing because GitHub starts timed runs hours late or skips them.
 Its free plan can't queue several posts with replies, so the next day's run adds
-the answers as replies, straight on Bluesky.
+the answers as replies, straight on Bluesky. An extra's answer links the Wikipedia
+article it comes from. The question only says that the source follows, because the
+article's name can give the answer away.
 
 The pictures come from `scripts/slides.mjs`, shared with Instagram. "Same year"
 picks its people in `scripts/same-year.mjs`, and special dates come from
