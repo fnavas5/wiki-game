@@ -350,10 +350,22 @@ anything, run the workflow by hand with "Preview today's posts".
 
 Buffer posts to @dailypeoplepuzzle once a day at 10:30 AM Eastern. Once a day,
 `.github/workflows/instagram-post.yml` fills its queue for the next three days, so
-it doesn't matter when GitHub starts a run late or skips one. A post is three
-pictures: one of yesterday's mystery people as a puzzle
-(a game board or their clues), who it was, and today's three categories with
-the decade each person was born in. Nobody approves each post. Instead, a post
+it doesn't matter when GitHub starts a run late or skips one. There are two
+sorts of post:
+
+- **The puzzle post** (Mondays, Thursdays and any day without an extra): three
+  pictures. One of yesterday's mystery people as a puzzle (a game board or
+  their clues), who it was, and today's three categories with the decade each
+  person was born in.
+- **Extras** (most other days): two pictures, a question and its answer. Trivia,
+  a quote to finish, on this day, two truths and a lie, or "were they ever
+  alive at the same time?". They are written by hand in `scripts/extras.mjs`, one
+  per date, checked against the Wikipedia article they credit, and drawn by
+  `scripts/extra-slides.mjs`. The list runs to 21 February 2027; after that every
+  day gets the puzzle post until more are added. An extra that names a coming
+  answer is skipped for the puzzle post.
+
+Nobody approves each post. Instead, a post
 is held back, and the run fails so GitHub emails you, if:
 
 - the post would name one of that day's answers, or an answer that's coming up;

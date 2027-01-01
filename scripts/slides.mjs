@@ -15,7 +15,7 @@ import { addDays, altTexts, captionFor, instagramPost, isDay, postProblem, prepa
 import { calendarPost } from './calendar.mjs';
 import { day, sameYear } from './same-year.mjs';
 
-const W = 1080, H = 1350;
+export const W = 1080, H = 1350;
 const AGENT = 'daily-people-puzzle/1.0 (https://wiki-game-swart.vercel.app)';
 const file = (path) => readFileSync(new URL(path, import.meta.url));
 const FONTS = [
@@ -31,7 +31,7 @@ export const gameData = () => (cached ??= prepare(JSON.parse(file('../public/dat
 const FREE = /^(public domain|cc0|pd\b)/i;
 // { picture, source } when there is one to use, { picture: null } when there isn't,
 // { picture: null, failed: true } when Wikimedia didn't answer.
-export async function portrait(person) {
+export async function portrait(person, width = W, height = 800) {
   if (person.died == null || !person.image?.page) return { picture: null };
   const wiki = async (url) => {
     for (let i = 0; ; i++) {
@@ -52,7 +52,7 @@ export async function portrait(person) {
     const size = await sharp(bytes).metadata();
     if (size.width < 400) return { picture: null }; // would look blurry
     const small = await sharp(bytes).rotate().flatten({ background: '#fff' }).toColourspace('srgb')
-      .resize(W, 800, { fit: 'cover', position: size.height > size.width ? 'top' : 'centre' }).jpeg({ quality: 90 }).toBuffer();
+      .resize(width, height, { fit: 'cover', position: size.height > size.width ? 'top' : 'centre' }).jpeg({ quality: 90 }).toBuffer();
     return { picture: `data:image/jpeg;base64,${small.toString('base64')}`, source: person.image.page };
   } catch (e) {
     console.error(`Portrait: ${e.message}`);
@@ -61,22 +61,22 @@ export async function portrait(person) {
 }
 
 // ---- Drawing -----------------------------------------------------------------------
-const C = { ink: '#101418', paper: '#f8f9fa', green: '#0c5f4d', yellow: '#edab00' };
+export const C = { ink: '#101418', paper: '#f8f9fa', green: '#0c5f4d', yellow: '#edab00' };
 const TILE = { match: ['#d5fdf4', '#14866d'], close: ['#fdeec5', '#edab00'], miss: ['#eaecf0', '#eaecf0'] };
-const h = (style, ...children) => ({ type: 'div', props: { style: { display: 'flex', ...style }, children: children.flat() } });
-const img = (src, width, height, style = {}) => ({ type: 'img', props: { src, width, height, style } });
-const col = { flexDirection: 'column' };
-const serif = (size, style, ...c) => h({ fontFamily: 'Serif', fontWeight: 400, fontSize: size, lineHeight: 1.1, letterSpacing: -size * 0.015, ...style }, ...c);
+export const h = (style, ...children) => ({ type: 'div', props: { style: { display: 'flex', ...style }, children: children.flat() } });
+export const img = (src, width, height, style = {}) => ({ type: 'img', props: { src, width, height, style } });
+export const col = { flexDirection: 'column' };
+export const serif = (size, style, ...c) => h({ fontFamily: 'Serif', fontWeight: 400, fontSize: size, lineHeight: 1.1, letterSpacing: -size * 0.015, ...style }, ...c);
 // The biggest size at which the text still fits the width (serif letters are about half as wide as tall).
-const fit = (text, max, width = 912) => Math.min(max, Math.floor(width / (text.length * 0.49)));
+export const fit = (text, max, width = 912) => Math.min(max, Math.floor(width / (text.length * 0.49)));
 
-function slide(style, right, ...children) {
+export function slide(style, right, ...children) {
   return h({ ...col, width: W, height: H, padding: '72px 84px', background: C.paper, color: C.ink, fontFamily: 'Inter', fontWeight: 500, fontSize: 32, ...style },
     ...children,
     h({ marginTop: 'auto', justifyContent: 'space-between', alignItems: 'center' },
       h({ alignItems: 'center', gap: 18 }, img(MARK, 68, 68, { borderRadius: 34 }), 'Daily people puzzle'), right));
 }
-const label = (text) => h({ fontSize: 36, fontWeight: 600 }, text);
+export const label = (text) => h({ fontSize: 36, fontWeight: 600 }, text);
 
 function boardSlide(p) {
   const widths = [230, 392, 274];
@@ -144,7 +144,7 @@ function yearSlide(p) {
       h({ width: 300, fontSize: 38 }, date), serif(fit(name, 68, 612), { whiteSpace: 'nowrap', letterSpacing: 0 }, name)))));
 }
 
-const toJpeg = async (tree) => {
+export const toJpeg = async (tree) => {
   const png = Buffer.from(await new ImageResponse(tree, { width: W, height: H, fonts: FONTS }).arrayBuffer());
   return sharp(png).flatten().jpeg({ quality: 92 }).toBuffer();
 };
