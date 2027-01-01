@@ -7,6 +7,7 @@
 //   3. TODAY'S three categories, with only the decade each person was born in
 
 import { dailyPuzzle, puzzleNumber, rng, shuffle } from '../public/daily.js';
+import { modernCountries } from '../public/countries.js';
 import { DARK, NOT_CELEBRATED } from '../public/themes.js';
 
 export const SLIDES = 3;
@@ -29,14 +30,13 @@ export const suitable = (p) => !isChild(p) && !NOT_CELEBRATED.has(p.id) && !LEAV
   && !p.occupations.includes('drug lord') && !ADULT.test(`${p.description} ${p.occupations}`);
 
 // ---- The game's data, with the same names and countries the game shows ------------
-const COUNTRY_ALIASES = { England: 'United Kingdom', 'United States of America': 'United States', Denmark: 'Kingdom of Denmark' };
 export function prepare(data) {
   const byId = new Map(data.people.map((p) => {
     const title = (p.wiki ?? '').replace(/\s*\([^)]*\)$/, '');
-    const country = (c) => COUNTRY_ALIASES[c] ?? c;
-    return [p.id, { ...p, name: title || p.name, country: country(p.country), countries: [...new Set(p.countries.map(country))] }];
+    return [p.id, { ...p, name: title || p.name, ...modernCountries(p) }];
   }));
-  return { ...data, byId };
+  // "people" too, so a holiday theme picks the same people as the game does.
+  return { ...data, people: [...byId.values()], byId };
 }
 
 const year = (y) => (y < 0 ? `${-y} BC` : String(y));

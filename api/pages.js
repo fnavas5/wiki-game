@@ -18,6 +18,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dailyPuzzle, puzzleNumber, EPOCH } from '../public/daily.js';
+import { modernCountries } from '../public/countries.js';
 
 const DAY = 86400000;
 const REVEAL_AFTER = DAY + 12 * 3600000; // the day's start (UTC) + 36 hours
@@ -163,7 +164,7 @@ function answerBlock(data, { category, answer }) {
   const rows = [
     ['Born', p.born != null ? formatYear(p.born) : null],
     ['Died', p.died != null ? formatYear(p.died) : 'Living'],
-    ['Country', p.country],
+    ['Country', modernCountries(p).country],
     ['Known as', (p.known ?? p.occupations ?? []).slice(0, 3).join(', ')],
   ].filter(([, v]) => v);
   return `    <section class="answer">
