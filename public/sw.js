@@ -19,6 +19,7 @@ const CORE = [
   '/tour.css',
   '/game.js',
   '/daily.js',
+  '/countries.js',
   '/tour.js',
   '/favicon.svg',
   '/icon-192.png',

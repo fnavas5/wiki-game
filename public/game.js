@@ -4,6 +4,7 @@
 // Which categories and answers belong to each day comes from daily.js.
 
 import { dailyPuzzle, puzzleNumber, pickAnswer, EPOCH } from './daily.js';
+import { modernCountries } from './countries.js';
 import { holidayCategory, birthdayCategory, HOLIDAYS } from './themes.js';
 
 const MAX_GUESSES = 7;
@@ -96,16 +97,6 @@ function moreGenders(p) {
   return parts.join(' ');
 }
 
-// Wikidata sometimes gives a modern country under a second item with its own
-// name: Jude Bellingham's citizenship is "England" while every other English
-// player's is "United Kingdom", so his Citizenship tile was never green for
-// them. These names are shown and compared as the usual one.
-const COUNTRY_ALIASES = {
-  'England': 'United Kingdom',
-  'United States of America': 'United States',
-  'Denmark': 'Kingdom of Denmark',
-};
-
 // Wikidata lists "statelessness" like a country (Einstein was stateless for
 // a few years). It's shown as a note, never as a shared citizenship.
 const STATELESS = 'statelessness';
@@ -114,6 +105,9 @@ function moreCountries(p) {
   const others = p.countries.filter((c) => c !== p.country && c !== STATELESS);
   const parts = [];
   if (others.length) parts.push(`${p.name}'s main citizenship is ${p.country}. Also: ${others.join(', ')}.`);
+  for (const { now, old } of p.earlier ?? []) {
+    parts.push(`Listed under ${old.join(' and ')}, which ${old.length > 1 ? 'count' : 'counts'} as ${now} in this game.`);
+  }
   if (p.country !== STATELESS && p.countries.includes(STATELESS)) parts.push('Was stateless at one point.');
   return parts.join(' ');
 }
@@ -355,8 +349,7 @@ async function init() {
     const title = (p.wiki ?? '').replace(/\s*\([^)]*\)$/, '');
     if (title && title !== p.name) { p.label = p.name; p.name = title; }
     // One country, one name, so the same citizenship always matches.
-    p.country = COUNTRY_ALIASES[p.country] ?? p.country;
-    p.countries = [...new Set(p.countries.map((c) => COUNTRY_ALIASES[c] ?? c))];
+    Object.assign(p, modernCountries(p));
   }
   peopleById = new Map(data.people.map((p) => [p.id, p]));
   store = load();
