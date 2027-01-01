@@ -141,6 +141,32 @@ async function candidates(occupationQid, minSitelinks = MIN_SITELINKS, maxSiteli
   return rows.map((r) => [qid(r.p.value), Number(r.sl.value)]);
 }
 
+// Citizenships vandalised on Wikidata: Joshua Kimmich's was a bryozoan
+// genus ("Canda"), Mikel Merino's a district of Cairo. Each person listed
+// here gets this one citizenship instead, until Wikidata is put right (see
+// the manual edits list). Source: each person's English Wikipedia article.
+export const CITIZENSHIP_FIXES = {
+  Q13865408: ["Germany", "Europe"], // Joshua Kimmich ("Canda")
+  Q17612631: ["Spain", "Europe"], // Mikel Merino ("Shobra")
+  Q245207: ["Spain", "Europe"], // Florentino Pérez ("Cerrillo")
+  Q334147: ["Italy", "Europe"], // Julius Evola ("Apodaca")
+  Q106078330: ["United Kingdom", "Europe"], // Central Cee ("English people")
+};
+export function fixCitizenships(people, countryContinents) {
+  for (const [id, [country, continent]] of Object.entries(CITIZENSHIP_FIXES)) {
+    const p = people.get(id);
+    if (!p) continue;
+    p.country = country;
+    p.countries = [country];
+    p.continents = [continent];
+    countryContinents[country] ??= [continent];
+  }
+  // A main citizenship on no continent is often not a country at all (a town,
+  // a genus): list them so they can be checked and added above.
+  const odd = [...people.values()].filter((p) => !countryContinents[p.country]?.length && p.country !== "statelessness");
+  if (odd.length) console.warn(`  Check these citizenships (no continent): ${odd.map((p) => `${p.name} (${p.id}): ${p.country}`).join("; ")}`);
+}
+
 // Step 2: details for a batch of people.
 export async function details(ids) {
   const values = ids.map((id) => `wd:${id}`).join(" ");
@@ -520,6 +546,7 @@ async function fetchPeople() {
       fetched: viewsWindowKey(), // when these facts were fetched; not saved
     });
   }
+  fixCitizenships(people, countryContinents);
   return {
     people: [...people.values()],
     candidateCount: Object.fromEntries(candidateCount),
